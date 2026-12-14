@@ -24,6 +24,8 @@ The five tiers add longer routes, tighter timing and multi-stop fares. The servi
 
 ## Route variety and passenger stability
 
+The script looks for a curb while the passenger boards. The destination and timer wait for boarding confirmation.
+
 - Routes start near the current taxi position. Each tier rotates between four distance targets, with longer VIP trips targeting up to 5.5 km. The planner varies direction and avoids the last six destinations during its initial search.
 - Longer legs get extra time. Distances are straight-line targets, not guaranteed road mileage. If distant roads or pedestrian access are unavailable, the search falls back to closer stops.
 - Boarding now checks both the seat and vehicle. Brief detection gaps no longer immediately cancel a fare. The driver can wait for one automatic reboarding attempt near pickup, and technical passenger loss preserves the streak.
@@ -39,19 +41,15 @@ Tested with simulated routes, seat changes and passenger loss. Full-map coverage
 
 ## Special fares
 
-The five scenarios rotate automatically from Multi-stop onward, starting with a friend pickup at 9 and 14 completed fares. Earlier tiers introduce rush and rerouting. Press T only to start or end the shift. All bonuses are part of the final tip, never separate cash payments.
+Friend pickups are the only fares with an intermediate stop. They first appear after nine completed fares. Other fares go directly to the destination. All bonuses are included in the final payment.
 
-- Friend: board a second NPC in a separate seat (+$50). Wait for both to get out. If staging the friend fails the job becomes a grocery pickup.
-- Grocery pickup: park for 16 seconds while the rider gets out for a curbside order (+$45). Order preparation is simulated on the HUD, not a shop interior or inventory transaction.
+- Friend: the original rider stays seated while a second NPC boards (+$50). Wait for both to exit at the destination. If the second passenger cannot be staged, the route switches to a direct fare without the bonus.
 - Address change: inside 125 m of the last stop, a new viable curb can replace the original destination (+$35). The timer is recalculated.
 - Rush: beat the shorter bonus clock for $65 extra. Missing it leaves the normal fare deadline intact.
-- Round trip: wait 12 seconds at $4 per stationary second (up to $48), then drive back to a curb near the original pickup.
 
 **Empty wallet fix:** you can start with $0. The script attempts a single credit after drop-off. Successful payments were logged in game; the special fares were tested with mocks, not all in live gameplay. If your game language is misdetected, set `LANGUAGE_OVERRIDE` to `"fr"` for French.
 
-## Passenger stops and game-time countdowns
-
-On Multi-stop and VIP fares, the rider gets out for a private call (9 seconds) or an address check (6 seconds). Stay parked until the rider is back in the taxi. Waiting earns an extra $25 or $40 respectively by tier, included in the final tip. The HUD describes the errand; no phone animation is simulated.
+## Game-time countdowns
 
 Timers, fare logic and HUD messages stop when the game clock freezes. If the game clock is unavailable, the script logs a warning and falls back to host time. Audio already playing may finish. Tested with simulated pauses, reboarding and payments, not a full in-game run.
 

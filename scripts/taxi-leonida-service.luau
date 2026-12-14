@@ -918,7 +918,7 @@ local trips={
 trips["es-MX"]=trips["es-ES"]
 local function trip() return trips[activeLocale] or trips.en end
 local function assignment(rank,done)
- if rank>=4 then return ({1,2,3,4,5,0})[(done-(if rank==5 then 14 else 9))%6+1] end
+ if rank>=4 then return ({1,0,3,4,1,0})[(done-(if rank==5 then 14 else 9))%6+1] end
  if rank>=2 and done%3==2 then return 4 end
  if rank==3 and done%3==0 then return 3 end
  return 0
@@ -1035,7 +1035,8 @@ local function nextContract(t,origin)
  local rank=1
  for i,m in ipairs(modes) do if profile.done>=m.at then rank=i end end
  t.kind=assignment(rank,profile.done);t.changed=false;t.attempted=false;t.extra=0;t.deadline=nil
- t.level=modes[rank]; t.rank=rank
+ t.level=table.clone(modes[rank]); t.rank=rank
+ if t.kind~=1 then t.level.stops=1;if rank==4 then t.level.name="tier_express" end end
  local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
  if not checked or active~=false then
   hint(tr("gps_conflict",KEY))
@@ -1185,9 +1186,15 @@ local function depart(t,at)
   end
  end
  if t.kind==1 and t.stage==0 and not t.friend then
-  local ready=if t.time>=10 then false else prepareFriend(t)
+  local ready=if t.time>=4 then false else prepareFriend(t)
   if ready==nil then t.poll=t.time+.08;return end
-  if not ready then clearFriend(t);t.kind=2;vise.log("[taxi] Friend unavailable: grocery pickup instead") end
+  if not ready then
+   clearFriend(t);t.kind=0;t.level.stops=1
+   if t.rank==4 then t.level.name="tier_express" end
+   startPlan(t);t.poll=t.time
+   vise.log("[taxi] Friend unavailable: planning a direct fare instead")
+   return
+  end
  end
  local dest=t.dropPlan.at
  local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
@@ -1319,32 +1326,6 @@ local stops={
 }
 stops["es-MX"]=stops["es-ES"]
 local function stopText() return stops[activeLocale] or stops.en end
-local function layover(t,at,k,dt)
- local v=t.v
- if not alive(t.rider) then retry(t,tr("npc_gone"),false);return end
- if distance(at,t.park)>6 or k>3 then retry(t,tr("dropoff_interrupted"),true);return end
- local aboard=seat(v,t.seat)==t.rider
- if t.phase=="stepOut" then
-  if aboard or vehicle(t.rider)==v then return end
-  t.phase="errand";t.time=0;t.max=if t.kind==2 then 16 elseif t.kind==5 then 12 elseif t.reason==1 then 9 else 6
-  t.waitLength=t.max
-  t.still=0
-  optional("TASK::TASK_STAND_STILL","h,i32->",t.rider,t.max*1000)
- elseif t.phase=="errand" then
-  if k<1 and distance(at,t.park)<2 then t.still+=dt end
-  if t.time<t.max then return end
-  if not aboard and valid(seat(v,t.seat)) then t.seat=findSeat(t) end
-  if t.seat==nil then retry(t,tr("seat_busy"),false);return end
-  t.phase="returning";t.time=0;t.max=22
-  if not aboard then n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,t.seat,1,0) end
- elseif aboard and vehicle(t.rider)==v then
-  if t.kind==5 then t.waitBonus=math.floor(math.min(t.waitLength,t.still)+.001)*4
-  elseif t.still>=t.waitLength-.5 then t.waitBonus=if t.kind==2 then 45 elseif t.rank==5 then 40 else 25 end
-  t.rushed=false;t.sample=0
-  speak(t,"stop",true);routing(t);depart(t,at)
-  if t.waitBonus>0 then hint(stopText()[5].." +$"..t.waitBonus) end
- end
-end
 local function tick(dt)
  local key=vise.input.just_pressed(KEY)
  if not key and not session then return end
@@ -1371,10 +1352,6 @@ local function tick(dt)
  t.time+=dt
  if t.phase=="dispatch" then
   if t.time>=t.max then t.paid=false;if not nextContract(t,at) then endShift(tr("no_route")) end end; return
- end
- if t.phase=="stepOut" or t.phase=="errand" or t.phase=="returning" then
-  if t.phase~="errand" and t.time>t.max then retry(t,tr("board_failed"),false);return end
-  layover(t,at,k,dt);return
  end
  if t.phase=="board" then
   if not alive(t.rider) then vise.log("[taxi] rider unavailable during boarding");pickupFailure(t,tr("npc_gone"));return end
@@ -1519,14 +1496,6 @@ local function tick(dt)
    t.park=at;t.phase="friendBoard";t.time=0;t.max=22;gps(nil)
    n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.friend,v,18000,t.friendSeat,1,0)
    hint(trip()[6]);return
-  end
-  if t.stage<t.level.stops then
-   t.phase="stepOut";t.time=0;t.max=12;t.park=at;t.reason=rotate("errand",2)
-   gps(nil);silence()
-   n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",t.rider,v,0,ZERO,0,0)
-   local why=if t.kind==2 or t.kind==5 then trip()[t.kind] else stopText()[t.reason]
-   hint(why.." — "..stopText()[3])
-   return
   end
   if t.deadline and t.time<=t.deadline then t.extra=65 end
   if t.friend then n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",t.friend,v,0,ZERO,0,0) end
@@ -1704,4 +1673,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] Routes v1.5.0 / Fast GPS / T")
+vise.log("[taxi-leonida-service] Routes v1.5.0 / Fast GPS / Friends only / T")

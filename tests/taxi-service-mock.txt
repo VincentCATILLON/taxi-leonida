@@ -100,7 +100,11 @@ vise.ui={on_hud=function(cb) hud=cb end,viewport_size=function() return width,he
 local function load_mod()
 -- MOD HERE
  inspect=function() return session end
- local test={rank=4,level=modes[4],stage=0,kind=2,band=0,routeTries=1,direction=1}
+ for done=9,120 do
+  local kind=assignment(if done<14 then 4 else 5,done)
+  assert(kind==0 or kind==1 or kind==3 or kind==4)
+ end
+ local test={rank=4,level=modes[4],stage=0,kind=0,band=0,routeTries=1,direction=1}
  local anchor=xyz(3300,-2600,8)
  local shortest,longest=1e9,0
  for j=1,40 do
@@ -194,9 +198,7 @@ assert(played[1]:find("_pickup") and played[2]:find("_arrival") and played[3]:fi
 assert(played[2]:match("/(%a+)_")==played[3]:match("/(%a+)_"))
 boarded=false;go(2);assert(fareCount==1 and wallet==paid and paid>0 and autosave==1 and string.match(stored,"^2,1,"));go(30);assert(destination and logged("Ville 2/5") and fareCount==1)
 press();assert(not destination and clears>0)
-gen=1;stored="19,4,0,0";press();go(3);assert(logged("VIP 5/5"));board();local first=destination;pos=first;go(7);assert(not destination and boarded and fareCount==1)
-local prevEnter=enter;boarded=false;go(3);frozen=true;go(900);assert(not destination and enter==prevEnter and fareCount==1);frozen=false
-go(48);assert(enter==prevEnter+1 and not destination and fareCount==1);boarded=true;go(2);assert(logged("Attente +$40"));assert(destination and vector.magnitude(first-destination)>100 and fareCount==1);pos=destination;go(7)
+gen=1;stored="19,4,0,0";press();go(3);assert(logged("VIP 5/5"));board();assert(inspect().level.stops==1);pos=destination;go(7);assert(not destination and boarded and fareCount==1)
 assert(not destination and boarded and fareCount==1);boarded=false;cashBad=true;go(3);assert(fareCount==2 and logged("Paiement non confirmé") and stored=="19,4,0,0");go(100);assert(fareCount==2 and not destination)
 cashBad=false;press();go(3);board();health=.4;go(4);assert(logged("conduite trop brutale") and string.match(stored,"^19,0,") and fareCount==2);boarded=false;health=1;go(44);assert(destination);gen=2;stored=nil;go(1);assert(not destination and not spawned and logged("sauvegarde chargée"))
 press();go(3);assert(destination);unload();assert(not destination and not spawned)
@@ -211,9 +213,9 @@ missingSpawn=false;press();go(3);assert(destination);pos=destination;roadsideBlo
 boarded=true;go(2);assert(not destination and logged("Recherche d’un arrêt"))
 go(10);assert(boarded and not destination and fareCount==2)
 roadsideBlocked=false;go(5);assert(destination and boarded and logged("Gare-toi côté trottoir"));press();boarded=false
-assert(not playing and table.concat(played," "):find("_stop") and table.concat(played," "):find("_rough"))
+assert(not playing and not table.concat(played," "):find("_stop") and table.concat(played," "):find("_rough"))
 gen=5;stored="10,2,0,0";go(2);press();go(3);board();pos=destination;go(7);assert(not destination);boarded=false;go(3)
-assert(logged("Retrait de courses"));go(84);assert(not destination);boarded=true;go(2);assert(destination and logged("Attente +$45"));pos=destination;go(8);assert(not destination and fareCount==2);boarded=false;go(2);assert(fareCount==3 and string.match(stored,"^11,3,"));go(20);assert(fareCount==3)
+assert(fareCount==3 and string.match(stored,"^11,3,"));go(20);assert(fareCount==3)
 press()
 local function newTrip(done,kind)
  gen+=1;stored=tostring(done)..",0,0,0";press();go(3);board();assert(inspect().kind==kind)
@@ -221,15 +223,11 @@ end
 local function complete()
  local before=fareCount;pos=destination;go(7);assert(inspect().phase=="exit");boarded=false;go(2);assert(fareCount==before+1);go(2);assert(fareCount==before+1);press()
 end
-local function stopOver(ticks)
- pos=destination;go(7);assert(inspect().phase=="stepOut");boarded=false;go(3);assert(inspect().phase=="errand");go(ticks);assert(inspect().phase=="returning");boarded=true;go(2);assert(destination)
-end
-newTrip(9,1);assert(friendLive);pos=destination;go(7);assert(boarded and friendEnter==1 and not destination);friendIn=true;go(2);assert(destination and inspect().extra==50);pos=destination;go(7);assert(friendLeave==1);boarded=false;go(3);assert(fareCount==3);friendIn=false;go(3);assert(fareCount==4 and not friendLive);press()
-newTrip(13,5);local home=pos;stopOver(63);assert(inspect().waitBonus==48 and vector.magnitude(destination-home)<18);complete()
-newTrip(11,3);stopOver(48);local old=destination;pos=old;go(1);assert(inspect().changed and inspect().extra==35 and destination and vector.magnitude(destination-old)>120);complete()
-newTrip(12,4);stopOver(48);assert(inspect().deadline>0);pos=destination;go(7);assert(inspect().extra==65);boarded=false;go(3);press()
+newTrip(9,1);assert(friendLive);pos=destination;go(7);assert(boarded and friendEnter==1 and not destination);friendIn=true;go(2);assert(destination and inspect().extra==50 and inspect().level.stops==2 and table.concat(played," "):find("_stop"));pos=destination;go(7);assert(friendLeave==1);boarded=false;go(3);assert(fareCount==3);friendIn=false;go(3);assert(fareCount==4 and not friendLive);press()
+newTrip(11,3);assert(inspect().level.stops==1);local old=destination;pos=old;go(1);assert(inspect().changed and inspect().extra==35 and destination and vector.magnitude(destination-old)>120);complete()
+newTrip(12,4);assert(inspect().level.stops==1);assert(inspect().deadline>0);pos=destination;go(7);assert(inspect().extra==65);boarded=false;go(3);press()
 newTrip(2,4);go(inspect().deadline*5+1);assert(inspect().phase=="ride" and inspect().extra==0);complete();assert(inspect()==nil)
-friendMissing=true;newTrip(9,2);assert(not requested and not friendLive);press();boarded=false;friendMissing=false
+friendMissing=true;newTrip(9,0);assert(not requested and not friendLive and inspect().level.stops==1 and inspect().extra==0);complete();friendMissing=false
 newTrip(14,1);press();boarded=false;assert(not friendLive and not requested and not destination)
 local faresBefore=fareCount
 gen+=1;stored="0,4,0,0";badCurbs=4;busyQueue=2;local c=creates;press();go(20)
@@ -254,7 +252,7 @@ print("Preplanned waypoint: pickup preserved until confirmation, ride GPS at 132
 stepMs=200;press();boarded=false
 print("Seat flicker during routing and driving, alternate seat, true exit, one reboard and streak OK")
 print("Stability: alternate curbs, busy queue, seat retry, drift, wrong seat, late arrival, bounded failures OK")
-print("Friend pickup, two exits, cleanup, grocery fallback, reroute, early/late bonus, paid round trip OK")
-print("Paused dispatch/ride/stop, both errands, reboarding, bonus and single payout OK")
+print("Friend pickup, two exits, cleanup, direct fallback, reroute, early/late bonus OK")
+print("Paused dispatch/ride, direct fares and single payout OK")
 for _,m in ipairs(logs) do assert(not string.find(m,"Service interrompu",1,true),m) end
 print("Taxi : PNJ confirmé à distance avant le GPS, pas de repère sur échec, embarquement à l’arrêt, progression, paiement unique et nettoyage OK")
