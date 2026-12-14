@@ -1,0 +1,116 @@
+local tick,unload
+local key=false
+local p,v,r,z=string.rep("P",16),string.rep("V",16),string.rep("R",16),string.rep("\0",16)
+local pos=vector.create(0,0,10)
+local destination=nil
+local roadsideBlocked=false
+local missing=nil
+local dedicatedCalls=0
+local rig="0xBF0A70C52349C98F"
+local spawned,boarded,enter,leave=false,false,0,0
+local requested,modelReady,missingSpawn,shown=false,true,false,false
+local releases,creates,waiting=0,0,0
+local mph,health,wanted=0,1,0
+local wallet,paid,pins,unpins,clears=100,0,0,0,0
+local stored,gen,mission,cashBad,resolves,fareCount,autosave="1,0,0,0",0,false,false,true,0,0
+local logs={}
+local modHash="0x96826311FB061B98"
+local vise={native={},input={},gameui={},on_tick=function(f)tick=f end,on_unload=function(f)unload=f end,log=function(s)table.insert(logs,s) end}
+function vise.mm3_64(k) return ({stanierg2="0xBF0A70C52349C98F",minivan="0xAFB9906D03F76A66"})[k] or modHash end
+function vise.input.just_pressed(k) assert(k=="T");return key end
+function vise.gameui.mission_flag() return mission end
+function vise.gameui.save_get(name) assert(name=="Taxi Leonida Service v1");return gen,stored end
+function vise.gameui.save_set(name,g,s) assert(name=="Taxi Leonida Service v1" and g==gen); stored=s;autosave+=1;return true end
+function vise.native.resolve(k) return resolves and k~=missing and "0x1111111111111111" or nil end
+function vise.native.handle_valid(h) return h==p or h==v or h==r end
+local function write3(b,x,y,z) buffer.writef32(b,0,x);buffer.writef32(b,4,y);buffer.writef32(b,8,z) end
+function vise.native.call(name,s,a,b,c,d,e,f,g,h,i)
+ if name=="PLAYER::GET_PLAYER_PED" then return p end
+ if name=="ENTITY::DOES_ENTITY_EXIST" then return a~=z end
+ if name=="ENTITY::IS_ENTITY_DEAD" or name=="ENTITY::IS_ENTITY_A_MISSION_ENTITY" then return false end
+ if name=="ENTITY::GET_ENTITY_COORDS" then return pos.x,pos.y,pos.z end
+ if name=="PLAYER::GET_PLAYER_WANTED_LEVEL" then return wanted end
+ if name=="0xE5D157829F6B52FE" then return (a==p or (a==r and boarded)) and v or z end
+ if name=="0x8F49AC9944BF22DD" then assert(a==v); return b==-1 and p or (b==1 and boarded and r or z) end
+ if name=="ENTITY::GET_ENTITY_MODEL" then return a==v and rig or modHash end
+ if name=="VEHICLE::_GET_LIGHTS_STATE" then return true end
+ if name=="VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS" then return 4 end
+ if name=="ENTITY::GET_ENTITY_SPEED" then return mph end
+ if name=="ENTITY::GET_ENTITY_VELOCITY" then assert(b==-1);return mph,0,0 end
+ if name=="VEHICLE::GET_VEHICLE_BODY_HEALTH" then return health end
+ if name=="PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING" or name=="PATH::GET_SAFE_COORD_FOR_PED" then assert(typeof(d)=="buffer" or typeof(e)=="buffer"); write3(name=="PATH::GET_SAFE_COORD_FOR_PED" and e or d,a,b,c); return true end
+ if name=="PATH::_GET_POSITION_BY_SIDE_OF_ROAD_USING_HEADING" then assert(s=="v3,f32,buf,buf->b");if roadsideBlocked then return false end;write3(e,a+4,b,c);return true end
+ if name=="VISE::_START_GPS_ROUTE" or name=="PATH::_STOP_ROUTE_IN_GPS_SLOT" then dedicatedCalls+=1;error("must not touch dedicated GPS on this runner") end
+ if name=="MAP::IS_WAYPOINT_ACTIVE" then return destination~=nil end
+ if name=="MAP::_GET_WAYPOINT_COORDS" then return destination.x,destination.y,destination.z end
+ if name=="MAP::SET_WAYPOINT_OFF" then destination=nil;clears+=1;return end
+ if name=="HUD::_SET_NEW_WAYPOINT_AT_COORD" then assert(s=="f32,f32,f32,i32->");destination=vector.create(a,b,c);return end
+ if name=="VISE::_SHOW_OBJECTIVE" then return 5 end
+ if name=="VISE::_CLEAR_OBJECTIVE" then assert(a==5);return true end
+ if name=="PED::GET_CLOSEST_PED" then if spawned then buffer.writestring(g,0,r);return true end;return false end
+ if name=="STREAMING::REQUEST_MODEL" then assert(a==string.upper(modHash) and not requested);requested=true;return end
+ if name=="STREAMING::HAS_MODEL_LOADED" then assert(requested);return modelReady end
+ if name=="STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED" then assert(requested);requested=false;releases+=1;return end
+ if name=="VISE::_CREATE_PED" then assert(requested and modelReady and string.upper(a)==string.upper(modHash));creates+=1;spawned=not missingSpawn;shown=false;return 1 end
+ if name=="ENTITY::SET_ENTITY_VISIBLE" then assert(a==r and b==true);shown=true;return end
+ if name=="ENTITY::SET_ENTITY_ALPHA" then assert(a==r and b==255);return end
+ if name=="ENTITY::SET_ENTITY_AS_MISSION_ENTITY" then assert(a==r and b==true and c==true and shown);pins+=1;return end
+ if name=="ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED" then assert(buffer.tostring(a)==r);unpins+=1;spawned=false;return end
+ if name=="TASK::TASK_ENTER_VEHICLE" then assert(a==r and b==v and c==18000 and d==1 and shown);enter+=1;return end
+ if name=="TASK::TASK_STAND_STILL" then assert(a==r and b>=15000 and shown);waiting+=1;return end
+ if name=="TASK::TASK_LEAVE_VEHICLE" then assert(a==r and b==v and d==z);leave+=1;return end
+ if name=="VISE::_ADD_CASH" then
+  assert(a==0x96F2DE61 and s=="u32,i64->i64"); if b==0 then return wallet end
+  fareCount+=1; if cashBad then return -1 end
+  paid+=b;wallet+=b;return wallet
+ end
+ error(name)
+end
+local function go(n) for _=1,n do tick(.2) end end
+local function press() key=true;tick(.2);key=false end
+local function logged(s) for _,v in ipairs(logs) do if string.find(v,s,1,true) then return true end end return false end
+local function load_mod()
+-- MOD HERE
+end
+math.randomseed(17)
+load_mod();go(10);assert(not destination and fareCount==0)
+mission=true;press();assert(not destination);mission=false
+wanted=1;press();assert(not destination);wanted=0
+rig="0xFFFF";press();assert(not destination);rig="0xBF0A70C52349C98F"
+resolves=false;press();assert(not destination);resolves=true
+local function board()
+ local startEnter=enter
+ assert(destination and spawned and shown and waiting>=1 and vector.magnitude(pos-destination)>=100)
+ mph=12
+ pos=destination;go(5);assert(enter==startEnter)
+ mph=0;go(5);assert(enter==startEnter+1)
+ boarded=true;go(2);assert(destination and pins>=1)
+end
+local function finish(stages)
+ for i=1,stages do
+  assert(destination);local curb=destination;pos=curb-vector.create(4,0,0);go(7);assert(destination==curb and boarded)
+  pos=curb;go(7)
+  if i<stages then assert(destination and boarded) end
+ end
+ assert(not destination and leave>=1)
+end
+press();assert(not destination and not spawned);go(2);assert(spawned and not destination and not shown);go(1);assert(destination and shown and waiting==1 and logged("Quartier 1/5"));board();finish(1);go(3);assert(fareCount==0 and wallet==100)
+boarded=false;go(2);assert(fareCount==1 and paid>0 and autosave==1 and string.match(stored,"^2,1,"));go(30);assert(destination and logged("Ville 2/5") and fareCount==1)
+press();assert(not destination and clears>0)
+gen=1;stored="14,4,0,0";press();go(3);assert(logged("VIP 5/5"));board();local first=destination;pos=first;go(7);assert(destination and vector.magnitude(first-destination)>100 and fareCount==1);pos=destination;go(7)
+assert(not destination and boarded and fareCount==1);boarded=false;cashBad=true;go(3);assert(fareCount==2 and logged("Paiement non confirmé") and stored=="14,4,0,0");go(100);assert(fareCount==2 and not destination)
+cashBad=false;press();go(3);board();health=.4;go(4);assert(logged("conduite trop brutale") and string.match(stored,"^14,0,") and fareCount==2);boarded=false;health=1;go(44);assert(destination);gen=2;stored=nil;go(1);assert(not destination and not spawned and logged("sauvegarde chargée"))
+press();go(3);assert(destination);unload();assert(not destination and not spawned)
+missing="VISE::_ADD_CASH"; press(); assert(not destination and logged("VISE::_ADD_CASH absent"));missing="VISE::_CREATE_PED";press();assert(not destination and logged("VISE::_CREATE_PED absent"));missing=nil
+press();go(3);assert(destination and logged("repère standard posé"));press();assert(not destination)
+local personal=vector.create(77,88,10);destination=personal;press();assert(destination==personal and logged("retire ton repère"))
+destination=nil;press();go(3);assert(destination);destination=personal;press();assert(destination==personal)
+destination=nil;modelReady=false;press();local c0,q0=creates,releases;go(24);assert(requested and creates==c0 and not destination);press();assert(not requested and releases==q0+1)
+modelReady=true;missingSpawn=true;press();go(74);assert(not requested and not destination and creates==c0+1 and logged("aucun client correspondant"));go(110);assert(not requested and not destination and creates==c0+2 and logged("arrêté après deux échecs"));go(100);assert(not destination and fareCount==2)
+assert(dedicatedCalls==0)
+missingSpawn=false;press();go(3);assert(destination);pos=destination;go(5)
+roadsideBlocked=true;boarded=true;go(2);assert(not destination and logged("Recherche d’un arrêt"))
+go(10);assert(boarded and not destination and fareCount==2)
+roadsideBlocked=false;go(5);assert(destination and boarded and logged("Gare-toi côté trottoir"));press();boarded=false
+for _,m in ipairs(logs) do assert(not string.find(m,"Service interrompu",1,true),m) end
+print("Taxi : PNJ confirmé à distance avant le GPS, pas de repère sur échec, embarquement à l’arrêt, progression, paiement unique et nettoyage OK")

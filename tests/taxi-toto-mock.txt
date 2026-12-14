@@ -1,0 +1,65 @@
+local tick,unload
+local key="";local clock=0
+local calls,queued,applied,released,locked=0,0,0,0,0
+local loaded,exists,blocked,mission,inside,busy=false,false,false,false,false,true
+local filterMiss,unfiltered,entered=false,false,false
+local lights,restored,removed=0,0,0
+local stock,presetPart=0xABC123,0xDEF456
+local activePart=stock
+local model="0xBF0A70C52349C98F"
+local p,v,traffic,z=string.rep("P",16),string.rep("V",16),string.rep("C",16),string.rep("\0",16)
+local logs={}
+local vise={native={},gameui={mission_flag=function() return mission end},input={just_pressed=function(k)return k==key end},perf={now_ms=function()return clock end},log=function(s)table.insert(logs,s) end,on_tick=function(f)tick=f end,on_unload=function(f)unload=f end}
+function vise.native.resolve() return true end
+function vise.native.handle_valid(h) return h==p or h==v or h==traffic end
+function vise.native.call(name,s,a,b,c,d,e,f)
+ if name=="PLAYER::GET_PLAYER_PED" then return p end
+ if name=="ENTITY::DOES_ENTITY_EXIST" then return a==p or a==traffic or (a==v and exists) end
+ if name=="ENTITY::IS_ENTITY_DEAD" then return false end
+ if name=="0xE5D157829F6B52FE" then return (entered and v) or (inside and traffic) or z end
+ if name=="ENTITY::GET_ENTITY_HEADING" then return 0 end
+ if name=="ENTITY::GET_ENTITY_COORDS" then if a==v then return 0,10,10.5 end;return 0,0,10 end
+ if name=="PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING" then buffer.writef32(d,0,a);buffer.writef32(d,4,b);buffer.writef32(d,8,c);return true end
+ if name=="VEHICLE::GET_CLOSEST_VEHICLE" then if e==0 then return (blocked and traffic) or (exists and unfiltered and v) or z end;assert(e==model);return (exists and not filterMiss and v) or z end
+ if name=="STREAMING::REQUEST_COLLISION_AT_COORD" then assert(a==0 and b==10 and c==10.5);return end
+ if name=="STREAMING::REQUEST_MODEL" then assert(a==model);calls+=1;return end
+ if name=="STREAMING::HAS_MODEL_LOADED" then return loaded end
+ if name=="STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED" then assert(a==model);released+=1;return end
+ if name=="VISE::_CREATE_VEHICLE" then assert(a==model and b==0 and c==10 and d==10.5 and e==0);if busy then return 0 end;queued+=1;return 1 end
+ if name=="ENTITY::GET_ENTITY_MODEL" then assert(a==v);return model end
+ if name=="VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS" then assert(a==model);return 4 end
+ if name=="0x8F49AC9944BF22DD" then assert(a==v and b>=-1 and b<=2);return z end
+ if name=="VEHICLE::_GET_CURRENT_MOD_ITEM_IN_SLOT_ON_VEHICLE" then assert(a==v and b==0xD418625E and not entered);return activePart end
+ if name=="VEHICLE::_IS_MOD_ITEM_FOR_CHASSIS_SLOT" then return a==stock or a==presetPart end
+ if name=="VEHICLE::_ADD_MOD_ITEM_TO_VEHICLE" then assert(a==v and b==stock and c==false and not entered and s=="h,u32,b->");activePart=b;restored+=1;return end
+ if name=="VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE" then assert(a==v and b==activePart and not entered);activePart=0;removed+=1;return end
+ if name=="VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH" then assert(a==v and b==0x56C55834 and exists and not entered);applied+=1;activePart=presetPart;return end
+ if name=="VEHICLE::SET_VEHICLE_DOORS_LOCKED" then assert(a==v and b==1 and applied>0);locked+=1;return end
+ if name=="VEHICLE::SET_TAXI_LIGHTS" then assert(a==v and b==true and applied>0);lights+=1;return end
+ error(name)
+end
+local function load_mod()
+-- MOD HERE
+end
+load_mod()
+local function go(ms,k) clock+=ms;key=k or "";tick(ms/1000);key="" end
+local function toto() for k in ("TOTO"):gmatch(".") do go(140,k);go(40) end end
+local function logged(s) for _,v in ipairs(logs) do if v:find(s,1,true) then return true end end return false end
+go(200,"T");go(1700,"O");go(100,"T");go(100,"O");assert(calls==0)
+mission=true;toto();assert(calls==0);mission=false
+inside=true;toto();assert(calls==0);inside=false
+blocked=true;toto();assert(calls==0 and logged("Pas de place"));blocked=false
+toto();assert(calls==1 and queued==0);go(300);assert(queued==0)
+loaded=true;go(250);assert(queued==0);busy=false;go(250);assert(queued==1 and applied==0);go(500);assert(queued==1 and applied==0)
+exists=true;filterMiss=true;unfiltered=true;go(250);assert(applied==1 and released==0 and locked==1 and lights==1)
+entered=true;go(650);assert(restored==0);entered=false;go(250);assert(restored==1 and activePart==stock and released==0)
+go(650);assert(applied==1 and released==1 and logged("Configuration taxi terminée"))
+go(3000);toto();assert(calls==1 and applied==1 and logged("déjà à proximité"))
+exists=false;toto();assert(calls==2);go(250);assert(queued==2)
+exists=true;activePart=0xFFFFFFFF;unfiltered=false;go(2400);assert(applied==1 and logged("monte dedans puis redescends"))
+entered=true;go(250);assert(applied==1 and released==1 and logged("Stanier identifié"))
+entered=false;go(250);assert(applied==2 and released==1)
+go(650);assert(removed==1 and activePart==0);go(650);assert(applied==2 and released==2 and lights==2)
+exists=false;entered=false;go(3000);toto();assert(calls==3);unload();assert(released==3)
+for _,v in ipairs(logs) do assert(not v:find("Demande interrompue",1,true),v) end
+print("TOTO : preset à vide, restauration du châssis d’origine, retour au châssis par défaut, identification manuelle et nettoyage OK")
