@@ -900,7 +900,44 @@ end
 local function unpin(h)
  if valid(h) then local b=buffer.fromstring(h); optional("ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED","buf->",b) end
 end
+-- One automatic assignment per fare. No new input or save fields.
+local trips={
+ fr={"Récupérer un ami","Retrait de courses","Nouvelle adresse","Course urgente","Aller-retour","L’ami monte","Commande en préparation","Commande prête","Retour au départ","Prime","Attends ici"},
+ en={"Pick up a friend","Grocery pickup","New destination","Rush fare","Round trip","Friend boarding","Packing order","Order ready","Back to pickup","Bonus","Wait here"},
+ de={"Freund abholen","Einkauf abholen","Neues Ziel","Eilfahrt","Hin und zurück","Freund steigt ein","Wird verpackt","Bestellung bereit","Zurück zum Start","Bonus","Hier warten"},
+ it={"Prendi un amico","Ritiro spesa","Nuova meta","Corsa urgente","Andata e ritorno","Sale un amico","Preparazione","Ordine pronto","Torna al via","Bonus","Aspetta qui"},
+ ["es-ES"]={"Recoge a un amigo","Recoger compra","Nuevo destino","Viaje urgente","Ida y vuelta","Sube el amigo","Preparando pedido","Pedido listo","Volver al inicio","Extra","Espera aquí"},
+ ["pt-BR"]={"Buscar um amigo","Retirar compras","Novo destino","Corrida urgente","Ida e volta","Amigo embarcando","Preparando pedido","Pedido pronto","Voltar ao início","Bônus","Espere aqui"},
+ pl={"Odbierz znajomego","Odbiór zakupów","Nowy cel","Pilny kurs","Tam i z powrotem","Znajomy wsiada","Pakowanie","Zakupy gotowe","Wróć na start","Premia","Zaczekaj"},
+ ru={"Забрать друга","Забрать покупки","Новый адрес","Срочный заказ","Туда и обратно","Друг садится","Сборка заказа","Заказ готов","Обратно к старту","Бонус","Ждите здесь"},
+ ja={"友人を迎える","買い物の受取","目的地変更","急ぎの依頼","往復","友人が乗車中","準備中","受取完了","出発地に戻る","ボーナス","待機"},
+ ko={"친구 태우기","장보기 픽업","목적지 변경","긴급 운행","왕복","친구 탑승 중","주문 준비 중","준비 완료","출발지로 복귀","보너스","대기"},
+ ["zh-CN"]={"接朋友","取货","更改目的地","加急订单","往返","朋友上车中","备货中","已备好","返回起点","奖金","等候"},
+ ["zh-TW"]={"接朋友","取貨","更改目的地","加急訂單","往返","朋友上車中","備貨中","已備好","返回起點","獎金","等候"},
+}
+trips["es-MX"]=trips["es-ES"]
+local function trip() return trips[activeLocale] or trips.en end
+local function assignment(rank,done)
+ if rank>=4 then return ({1,2,3,4,5,0})[(done-(if rank==5 then 14 else 9))%6+1] end
+ if rank>=2 and done%3==2 then return 4 end
+ if rank==3 and done%3==0 then return 3 end
+ return 0
+end
+local function clearFriend(t)
+ if t.friendRequest then optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.friendHash);t.friendRequest=nil end
+ if t.friend then
+  local f=t.friend;t.friend=nil
+  pcall(function()
+   if alive(f) and exists(t.v) and vehicle(f)==t.v and speed(t.v)<1 then
+    n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",f,t.v,0,ZERO,0,0)
+   end
+  end)
+  unpin(f)
+ end
+ t.friendPending=nil;t.friendSeat=nil
+end
 local function clearRider(t)
+ if t then clearFriend(t) end
  if t and t.modelRequested then
   optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash)
   t.modelRequested=false
@@ -997,6 +1034,7 @@ end
 local function nextContract(t,origin)
  local rank=1
  for i,m in ipairs(modes) do if profile.done>=m.at then rank=i end end
+ t.kind=assignment(rank,profile.done);t.changed=false;t.attempted=false;t.extra=0;t.deadline=nil
  t.level=modes[rank]; t.rank=rank
  local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
  if not checked or active~=false then
@@ -1039,9 +1077,10 @@ local function findSeat(t)
  for _,i in ipairs({1,2,0}) do if i<count-1 and not valid(seat(t.v,i)) then return i end end
 end
 local edgeBuf,edgeHeading=buffer.create(16),buffer.create(16)
-local function dropoff(at,t,scale)
+local function dropoff(at,t,scale,home)
  for _=1,3 do
-  local road,heading=point(at,t.level.leg*scale,t.previous,90)
+  local road,heading
+  if home then road,heading=t.pick,t.heading else road,heading=point(at,(if t.kind==1 and t.stage==0 then 210 else t.level.leg)*scale,t.previous,90) end
   if road and math.abs(heading)<7 then
    for _,turn in ipairs({0,math.pi}) do
     local ok,found=optional("PATH::_GET_POSITION_BY_SIDE_OF_ROAD_USING_HEADING","v3,f32,buf,buf->b",road.x,road.y,road.z,heading+turn,edgeBuf,edgeHeading)
@@ -1055,7 +1094,7 @@ local function dropoff(at,t,scale)
       local walk=okSafe and foundSafe and fromBuf(safeBuf)
       if walk and math.abs(walk.z-edge.z)<2.5 and distance(walk,edge)<=9
          and side*((walk.x-edge.x)*math.cos(heading)+(walk.y-edge.y)*math.sin(heading))>=1 then
-       return edge,road,lateral,heading
+       return edge,road,lateral,heading,walk
       end
      end
     end
@@ -1066,17 +1105,50 @@ end
 local function routing(t)
  gps(nil);t.phase="routing";t.time=0;t.max=15;t.poll=0;t.routeTries=0;t.dropPlan=nil
 end
+-- Prepare the extra passenger before advertising their location.
+local function prepareFriend(t)
+ local spot=t.dropPlan.walk
+ if not t.friendRequest then
+  t.friendSeat=findSeat(t)
+  if not t.friendSeat or not spot or distance(t.carPos,spot)<100 or closest(spot,6) then return false end
+  t.friendHash=hash(CLIENTS[if hash(CLIENTS[1])==t.riderHash then 2 else 1])
+  if not optional("STREAMING::REQUEST_MODEL","u64->",t.friendHash) then return false end
+  t.friendRequest=true;return nil
+ end
+ if not t.friendPending then
+  if not n("STREAMING::HAS_MODEL_LOADED","u64->b",t.friendHash) then return nil end
+  if closest(spot,6) then return false end
+  local ok,result=optional("VISE::_CREATE_PED","u64,v3,f32->i32",t.friendHash,spot.x,spot.y,spot.z,t.dropPlan.heading)
+  if not ok or result==-1 then return false end
+  if result==1 then t.friendPending=true end
+  return nil
+ end
+ local f=closest(spot,4)
+ if not f or f==t.p or f==t.rider or not alive(f) or model(f)~=t.friendHash then return nil end
+ t.friend=f;t.friendPending=nil
+ n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",f,true,true)
+ optional("ENTITY::SET_ENTITY_VISIBLE","h,b->",f,true)
+ optional("ENTITY::SET_ENTITY_ALPHA","h,i32,b->",f,255,false)
+ optional("TASK::TASK_STAND_STILL","h,i32->",f,150000)
+ optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.friendHash);t.friendRequest=nil
+ return true
+end
 local function depart(t,at)
  if t.time<t.poll then return end
  t.poll=t.time+0.65
  if not t.dropPlan then
   t.routeTries+=1
-  local dest,road,lateral,heading=dropoff(at,t,math.max(0.35,1-(t.routeTries-1)*0.16))
+  local dest,road,lateral,heading,walk=dropoff(at,t,math.max(0.35,1-(t.routeTries-1)*0.16),t.kind==5 and t.stage==1)
   if not dest then
    if t.routeTries==1 then brief(t,tr("search_dropoff")) end
    return
   end
-  t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading}
+  t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading,walk=walk}
+ end
+ if t.kind==1 and t.stage==0 and not t.friend then
+  local ready=if t.time>=10 then false else prepareFriend(t)
+  if ready==nil then t.poll=t.time+0.2;return end
+  if not ready then clearFriend(t);t.kind=2;vise.log("[taxi] Friend unavailable: grocery pickup instead") end
  end
  local dest=t.dropPlan.at
  local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
@@ -1090,6 +1162,11 @@ local function depart(t,at)
  t.max=math.max(32,distance(at,dest)/t.level.pace+t.level.grace)
  t.phase="ride"
  brief(t,tr("dropoff_instructions",t.stage,t.level.stops,t.max))
+ if t.kind==4 and t.stage==t.level.stops then
+  t.deadline=math.floor(t.max*.72);speak(t,"hurry",true);t.rushed=true
+  hint(trip()[4].."   +$65 / "..t.deadline.." s")
+ elseif t.stage==1 and (t.kind==1 or t.kind==2 or t.kind==5) then hint(trip()[t.kind])
+ elseif t.stage==2 and t.kind==5 then hint(trip()[9]) end
 end
 local function pickupFailure(t,text)
  t.pickupFailures=(t.pickupFailures or 0)+1
@@ -1100,7 +1177,7 @@ local function pay(t)
  -- Never retry a write with an uncertain result. On success, cash is booked before stats.
  if t.paid then return end
  t.paid=true
- local tip=(t.waitBonus or 0)+math.floor(math.max(0,t.comfort-70)*1.6)+math.min(profile.streak,8)*5
+ local tip=(t.extra or 0)+(t.waitBonus or 0)+math.floor(math.max(0,t.comfort-70)*1.6)+math.min(profile.streak,8)*5
  local reward=t.level.base+math.floor(t.rawDistance/24)+tip
  local ok,balance=optional("VISE::_ADD_CASH","u32,i64->i64",WALLET,reward)
  local amount=ok and tonumber(balance)
@@ -1128,7 +1205,9 @@ local function start(p,at)
   return
  end
  local ok,cash=optional("VISE::_ADD_CASH","u32,i64->i64",WALLET,0)
- if not ok or not tonumber(cash) or tonumber(cash)<0 then hint(tr("wallet_unavailable")); return end
+ -- Empty wallets may lack a cash item. A positive fare can create it via VISE.
+ if not ok or not tonumber(cash) or tonumber(cash)<-1 then hint(tr("wallet_unavailable")); return end
+ if tonumber(cash)==-1 then vise.log("[taxi-leonida-service] Wallet empty or unavailable; credit only at drop-off.") end
  session={p=p,v=v,model=m,phase="dispatch",time=0,max=0,previous=nil}
  if not roof then vise.log("[taxi-leonida-service] Panneau taxi non signalé : châssis compatible accepté.") end
  if not nextContract(session,at) then endShift(tr("no_pickup")) end
@@ -1154,7 +1233,8 @@ local function layover(t,at,k,dt)
  local aboard=seat(v,t.seat)==t.rider
  if t.phase=="stepOut" then
   if aboard or vehicle(t.rider)==v then return end
-  t.phase="errand";t.time=0;t.max=if t.reason==1 then 9 else 6
+  t.phase="errand";t.time=0;t.max=if t.kind==2 then 16 elseif t.kind==5 then 12 elseif t.reason==1 then 9 else 6
+  t.waitLength=t.max
   t.still=0
   optional("TASK::TASK_STAND_STILL","h,i32->",t.rider,t.max*1000)
  elseif t.phase=="errand" then
@@ -1165,7 +1245,8 @@ local function layover(t,at,k,dt)
   t.phase="returning";t.time=0;t.max=22
   if not aboard then n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,t.seat,1,0) end
  elseif aboard and vehicle(t.rider)==v then
-  if t.still>=(if t.reason==1 then 8.5 else 5.5) then t.waitBonus=if t.rank==5 then 40 else 25 end
+  if t.kind==5 then t.waitBonus=math.floor(math.min(t.waitLength,t.still)+.001)*4
+  elseif t.still>=t.waitLength-.5 then t.waitBonus=if t.kind==2 then 45 elseif t.rank==5 then 40 else 25 end
   t.rushed=false;t.sample=0
   speak(t,"stop",true);routing(t);depart(t,at)
   if t.waitBonus>0 then hint(stopText()[5].." +$"..t.waitBonus) end
@@ -1265,7 +1346,14 @@ local function tick(dt)
  elseif t.phase=="routing" then
   if not alive(t.rider) or seat(v,t.seat)~=t.rider then retry(t,tr("lost_before"),true);return end
   depart(t,at)
+ elseif t.phase=="friendBoard" then
+  if not alive(t.friend) or not alive(t.rider) or seat(v,t.seat)~=t.rider then retry(t,tr("npc_gone"),false);return end
+  if k>2.5 or distance(at,t.park)>6 then retry(t,tr("board_failed"),true);return end
+  if seat(v,t.friendSeat)==t.friend and vehicle(t.friend)==v then
+   t.extra=50;routing(t);depart(t,at);speak(t,"stop",true);hint(trip()[10].." +$50")
+  end
  elseif t.phase=="ride" then
+  if t.friend and (not alive(t.friend) or (t.stage>1 and seat(v,t.friendSeat)~=t.friend)) then retry(t,tr("lost_en_route"),false);return end
   if not alive(t.rider) or seat(v,t.seat)~=t.rider then retry(t,tr("lost_en_route"),true);return end
   local health=n("VEHICLE::GET_VEHICLE_BODY_HEALTH","h->f32",v)
   if health<=0.12 then endShift(tr("damage"));return end
@@ -1285,23 +1373,46 @@ local function tick(dt)
    t.chatted=true;speak(t,"chat",false)
   end
   if t.comfort<t.level.minimum then retry(t,tr("rough_drive"),true);return end
+  if t.kind==3 and t.stage==t.level.stops and not t.attempted and distance(at,t.target)<=125 then
+   t.attempted=true
+   local dest,road,lateral,heading=dropoff(at,t,.85)
+   if dest and distance(dest,t.target)>120 and distance(at,dest)>100 then
+    if not gps(dest) then retry(t,tr("route_blocked"),false);return end
+    t.rawDistance+=distance(at,dest)-distance(at,t.target)
+    t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading};t.target=dest
+    t.max=math.max(32,distance(at,dest)/t.level.pace+t.level.grace);t.time=0;t.hold=0
+    t.changed=true;t.extra=35;hint(trip()[3].."   +$35");return
+   end
+  end
   local plan=t.dropPlan
   local progress=((at.x-plan.road.x)*math.cos(plan.heading)+(at.y-plan.road.y)*math.sin(plan.heading))/plan.lateral
   t.hold=if distance(at,t.target)<=5 and progress>=0.5 and k<1 then t.hold+dt else 0
   if t.hold<1 then return end
+  if t.kind==1 and t.stage==1 then
+   if not alive(t.friend) then retry(t,tr("npc_gone"),false);return end
+   if valid(seat(v,t.friendSeat)) then t.friendSeat=findSeat(t) end
+   if not t.friendSeat then retry(t,tr("seat_busy"),false);return end
+   t.park=at;t.phase="friendBoard";t.time=0;t.max=22;gps(nil)
+   n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.friend,v,18000,t.friendSeat,1,0)
+   hint(trip()[6]);return
+  end
   if t.stage<t.level.stops then
    t.phase="stepOut";t.time=0;t.max=12;t.park=at;t.reason=rotate("errand",2)
    gps(nil);silence()
    n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",t.rider,v,0,ZERO,0,0)
-   hint(stopText()[t.reason].." — "..stopText()[3])
+   local why=if t.kind==2 or t.kind==5 then trip()[t.kind] else stopText()[t.reason]
+   hint(why.." — "..stopText()[3])
    return
   end
-  t.phase="exit";t.time=0;t.max=8;gps(nil)
+  if t.deadline and t.time<=t.deadline then t.extra=65 end
+  if t.friend then n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",t.friend,v,0,ZERO,0,0) end
+  t.phase="exit";t.time=0;t.max=12;gps(nil)
   n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",t.rider,v,0,ZERO,0,0)
   brief(t,tr("arrived"))
   speak(t,"bye",true)
  elseif t.phase=="exit" then
   if not alive(t.rider) or k>2.5 or distance(at,t.target)>16 then retry(t,tr("dropoff_interrupted"),true);return end
+  if t.friend and (not alive(t.friend) or seat(v,t.friendSeat)==t.friend or vehicle(t.friend)==v) then return end
   if seat(v,t.seat)~=t.rider and vehicle(t.rider)~=v then pay(t) end
  end
 end
@@ -1321,7 +1432,7 @@ local labels={
  ["zh-CN"]={"寻找乘客","接乘客","保持停车","寻找停车点","靠边停车","等待乘客下车","下一单","舒适度","连胜","返回出租车","结束"},
  ["zh-TW"]={"尋找乘客","接乘客","保持停車","尋找停車點","靠邊停車","等待乘客下車","下一單","舒適度","連勝","返回計程車","結束"},
 }
-local phaseIndex={stepOut=12,errand=13,returning=14,waiting=2,board=3,routing=4,ride=5,exit=6,dispatch=7}
+local phaseIndex={friendBoard=15,stepOut=12,errand=13,returning=14,waiting=2,board=3,routing=4,ride=5,exit=6,dispatch=7}
 local function state(t)
  local l=labels[activeLocale] or labels.en
  local i=if t.lost>0 then 10 else phaseIndex[t.phase] or 1
@@ -1334,6 +1445,16 @@ local function state(t)
  local stage=if i==5 then string.format("  %d/%d",t.stage,t.level.stops) else ""
  local action=if i==5 and meters and meters>35 then "GPS" else l[i]
  if i==12 then action=l[6] elseif i==13 then action=stopText()[t.reason].." / "..stopText()[3] elseif i==14 then action=stopText()[4] end
+ if i==15 then action=trip()[6]
+ elseif i==13 and t.kind==2 then action=trip()[if t.time<13 then 7 else 8]
+ elseif i==13 and t.kind==5 then action=trip()[11].." +$"..math.floor(t.still+.001)*4
+ elseif i==5 and t.kind and meters and meters>35 then
+  if t.kind==1 and t.stage==1 then action=trip()[1]
+  elseif t.kind==2 and t.stage==1 then action=trip()[2]
+  elseif t.kind==5 then action=trip()[if t.stage==1 then 5 else 9]
+  elseif t.changed then action=trip()[3]
+  elseif t.deadline and t.time<t.deadline then action=trip()[10].." +$65 / "..math.ceil(t.deadline-t.time).."s" end
+ end
  return action..stage,clock,dist,seconds,i,l
 end
 local ui=vise.ui
@@ -1459,4 +1580,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] Escale v1.3.0 / T")
+vise.log("[taxi-leonida-service] Scenarios v1.4.0 / wallet fix / T")

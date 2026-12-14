@@ -1,4 +1,6 @@
-local tick,unload
+local tick,unload,inspect
+local buddy=string.rep("F",16)
+local friendLive,friendIn,friendEnter,friendLeave,friendMissing=false,false,0,0,false
 local key=false
 local languageId,languageBroken=1,false
 local p,v,r,z=string.rep("P",16),string.rep("V",16),string.rep("R",16),string.rep("\0",16)
@@ -12,7 +14,7 @@ local spawned,boarded,enter,leave=false,false,0,0
 local requested,modelReady,missingSpawn,shown=false,true,false,false
 local releases,creates,waiting=0,0,0
 local mph,health,wanted=0,1,0
-local wallet,paid,pins,unpins,clears=100,0,0,0,0
+local wallet,paid,pins,unpins,clears=0,0,0,0,0
 local stored,gen,mission,cashBad,resolves,fareCount,autosave="1,0,0,0",0,false,false,true,0,0
 local logs={}
 local modHash="0x96826311FB061B98"
@@ -23,7 +25,7 @@ function vise.gameui.mission_flag() return mission end
 function vise.gameui.save_get(name) assert(name=="Taxi Leonida Service v1");return gen,stored end
 function vise.gameui.save_set(name,g,s) assert(name=="Taxi Leonida Service v1" and g==gen); stored=s;autosave+=1;return true end
 function vise.native.resolve(k) return resolves and k~=missing and "0x1111111111111111" or nil end
-function vise.native.handle_valid(h) return h==p or h==v or h==r end
+function vise.native.handle_valid(h) return h==p or h==v or h==r or h==buddy end
 local function write3(b,x,y,z) buffer.writef32(b,0,x);buffer.writef32(b,4,y);buffer.writef32(b,8,z) end
 local gameMs,frozen=0,false
 function vise.native.call(name,s,a,b,c,d,e,f,g,h,i)
@@ -34,8 +36,8 @@ function vise.native.call(name,s,a,b,c,d,e,f,g,h,i)
  if name=="ENTITY::IS_ENTITY_DEAD" or name=="ENTITY::IS_ENTITY_A_MISSION_ENTITY" then return false end
  if name=="ENTITY::GET_ENTITY_COORDS" then return pos.x,pos.y,pos.z end
  if name=="PLAYER::GET_PLAYER_WANTED_LEVEL" then return wanted end
- if name=="0xE5D157829F6B52FE" then return (a==p or (a==r and boarded)) and v or z end
- if name=="0x8F49AC9944BF22DD" then assert(a==v); return b==-1 and p or (b==1 and boarded and r or z) end
+ if name=="0xE5D157829F6B52FE" then return (a==p or (a==buddy and friendIn) or (a==r and boarded)) and v or z end
+ if name=="0x8F49AC9944BF22DD" then assert(a==v); return b==-1 and p or (b==2 and friendIn and buddy) or (b==1 and boarded and r or z) end
  if name=="ENTITY::GET_ENTITY_MODEL" then return a==v and rig or modHash end
  if name=="VEHICLE::_GET_LIGHTS_STATE" then return true end
  if name=="VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS" then return 4 end
@@ -51,20 +53,20 @@ function vise.native.call(name,s,a,b,c,d,e,f,g,h,i)
  if name=="HUD::_SET_NEW_WAYPOINT_AT_COORD" then assert(s=="f32,f32,f32,i32->");destination=vector.create(a,b,c);return end
  if name=="VISE::_SHOW_OBJECTIVE" then return 5 end
  if name=="VISE::_CLEAR_OBJECTIVE" then assert(a==5);return true end
- if name=="PED::GET_CLOSEST_PED" then if spawned then buffer.writestring(g,0,r);return true end;return false end
+ if name=="PED::GET_CLOSEST_PED" then if friendLive then buffer.writestring(g,0,buddy);return true end;if spawned and not boarded then buffer.writestring(g,0,r);return true end;return false end
  if name=="STREAMING::REQUEST_MODEL" then assert(a==string.upper(modHash) and not requested);requested=true;return end
  if name=="STREAMING::HAS_MODEL_LOADED" then assert(requested);return modelReady end
  if name=="STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED" then assert(requested);requested=false;releases+=1;return end
- if name=="VISE::_CREATE_PED" then assert(requested and modelReady and string.upper(a)==string.upper(modHash));creates+=1;spawned=not missingSpawn;shown=false;return 1 end
- if name=="ENTITY::SET_ENTITY_VISIBLE" then assert(a==r and b==true);shown=true;return end
- if name=="ENTITY::SET_ENTITY_ALPHA" then assert(a==r and b==255);return end
- if name=="ENTITY::SET_ENTITY_AS_MISSION_ENTITY" then assert(a==r and b==true and c==true and shown);pins+=1;return end
- if name=="ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED" then assert(buffer.tostring(a)==r);unpins+=1;spawned=false;return end
- if name=="TASK::TASK_ENTER_VEHICLE" then assert(a==r and b==v and c==18000 and d==1 and shown);enter+=1;return end
- if name=="TASK::TASK_STAND_STILL" then assert(a==r and b>=6000 and shown);waiting+=1;return end
- if name=="TASK::TASK_LEAVE_VEHICLE" then assert(a==r and b==v and d==z);leave+=1;return end
+ if name=="VISE::_CREATE_PED" then assert(requested and modelReady and string.upper(a)==string.upper(modHash));creates+=1;if boarded then friendLive=not friendMissing;return 1 end;spawned=not missingSpawn;shown=false;return 1 end
+ if name=="ENTITY::SET_ENTITY_VISIBLE" then assert((a==r or a==buddy) and b==true);shown=true;return end
+ if name=="ENTITY::SET_ENTITY_ALPHA" then assert((a==r or a==buddy) and b==255);return end
+ if name=="ENTITY::SET_ENTITY_AS_MISSION_ENTITY" then assert((a==r or a==buddy) and b==true and c==true and shown);pins+=1;return end
+ if name=="ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED" then if buffer.tostring(a)==buddy then friendLive=false;return end;assert(buffer.tostring(a)==r);unpins+=1;spawned=false;return end
+ if name=="TASK::TASK_ENTER_VEHICLE" then if a==buddy then assert(d==2);friendEnter+=1;return end;assert(a==r and b==v and c==18000 and d==1 and shown);enter+=1;return end
+ if name=="TASK::TASK_STAND_STILL" then assert((a==r or a==buddy) and b>=6000 and shown);waiting+=1;return end
+ if name=="TASK::TASK_LEAVE_VEHICLE" then if a==buddy then friendLeave+=1;return end;assert(a==r and b==v and d==z);leave+=1;return end
  if name=="VISE::_ADD_CASH" then
-  assert(a==0x96F2DE61 and s=="u32,i64->i64"); if b==0 then return wallet end
+  assert(a==0x96F2DE61 and s=="u32,i64->i64"); if b==0 then return if wallet==0 then -1 else wallet end
   fareCount+=1; if cashBad then return -1 end
   paid+=b;wallet+=b;return wallet
  end
@@ -92,6 +94,7 @@ vise.ui={on_hud=function(cb) hud=cb end,viewport_size=function() return width,he
  draw_rect=function(...) draw("BOX",...) end}
 local function load_mod()
 -- MOD HERE
+ inspect=function() return session end
  local ride={phase="ride",time=33,max=100,lost=0,level=modes[4],rank=4,stage=1,comfort=94,carPos=vector.create(0,0,0),target=vector.create(23,0,0)}
  session=ride;activeLocale="fr";profile.streak=3
  assert(select(2,state(ride))=="01:07")
@@ -160,7 +163,7 @@ local function board()
  mph=12
  pos=destination;go(5);assert(enter==startEnter)
  mph=0;go(5);assert(enter==startEnter+1)
- boarded=true;go(2);assert(destination and pins>=1)
+ boarded=true;go(2);if not destination then go(55) end;assert(destination and pins>=1)
 end
 local function finish(stages)
  for i=1,stages do
@@ -170,16 +173,16 @@ local function finish(stages)
  end
  assert(not destination and leave>=1)
 end
-press();frozen=true;go(900);assert(not destination and not spawned);frozen=false;go(2);assert(spawned and not destination and not shown);go(1);assert(destination and shown and waiting==1 and logged("Quartier 1/5"));board();frozen=true;go(900);assert(boarded and destination and fareCount==0);frozen=false;finish(1);go(3);assert(fareCount==0 and wallet==100)
+press();frozen=true;go(900);assert(not destination and not spawned);frozen=false;go(2);assert(spawned and not destination and not shown);go(1);assert(destination and shown and waiting==1 and logged("Quartier 1/5"));board();frozen=true;go(900);assert(boarded and destination and fareCount==0);frozen=false;finish(1);go(3);assert(fareCount==0 and wallet==0 and logged("Wallet empty"))
 assert(played[1]:find("_pickup") and played[2]:find("_arrival") and played[3]:find("_bye"))
 assert(played[2]:match("/(%a+)_")==played[3]:match("/(%a+)_"))
-boarded=false;go(2);assert(fareCount==1 and paid>0 and autosave==1 and string.match(stored,"^2,1,"));go(30);assert(destination and logged("Ville 2/5") and fareCount==1)
+boarded=false;go(2);assert(fareCount==1 and wallet==paid and paid>0 and autosave==1 and string.match(stored,"^2,1,"));go(30);assert(destination and logged("Ville 2/5") and fareCount==1)
 press();assert(not destination and clears>0)
-gen=1;stored="14,4,0,0";press();go(3);assert(logged("VIP 5/5"));board();local first=destination;pos=first;go(7);assert(not destination and boarded and fareCount==1)
+gen=1;stored="19,4,0,0";press();go(3);assert(logged("VIP 5/5"));board();local first=destination;pos=first;go(7);assert(not destination and boarded and fareCount==1)
 local prevEnter=enter;boarded=false;go(3);frozen=true;go(900);assert(not destination and enter==prevEnter and fareCount==1);frozen=false
 go(48);assert(enter==prevEnter+1 and not destination and fareCount==1);boarded=true;go(2);assert(logged("Attente +$40"));assert(destination and vector.magnitude(first-destination)>100 and fareCount==1);pos=destination;go(7)
-assert(not destination and boarded and fareCount==1);boarded=false;cashBad=true;go(3);assert(fareCount==2 and logged("Paiement non confirmé") and stored=="14,4,0,0");go(100);assert(fareCount==2 and not destination)
-cashBad=false;press();go(3);board();health=.4;go(4);assert(logged("conduite trop brutale") and string.match(stored,"^14,0,") and fareCount==2);boarded=false;health=1;go(44);assert(destination);gen=2;stored=nil;go(1);assert(not destination and not spawned and logged("sauvegarde chargée"))
+assert(not destination and boarded and fareCount==1);boarded=false;cashBad=true;go(3);assert(fareCount==2 and logged("Paiement non confirmé") and stored=="19,4,0,0");go(100);assert(fareCount==2 and not destination)
+cashBad=false;press();go(3);board();health=.4;go(4);assert(logged("conduite trop brutale") and string.match(stored,"^19,0,") and fareCount==2);boarded=false;health=1;go(44);assert(destination);gen=2;stored=nil;go(1);assert(not destination and not spawned and logged("sauvegarde chargée"))
 press();go(3);assert(destination);unload();assert(not destination and not spawned)
 missing="VISE::_ADD_CASH"; press(); assert(not destination and logged("VISE::_ADD_CASH absent"));missing="VISE::_CREATE_PED";press();assert(not destination and logged("VISE::_CREATE_PED absent"));missing=nil
 press();go(3);assert(destination and logged("repère standard posé"));press();assert(not destination)
@@ -193,8 +196,26 @@ roadsideBlocked=true;boarded=true;go(2);assert(not destination and logged("Reche
 go(10);assert(boarded and not destination and fareCount==2)
 roadsideBlocked=false;go(5);assert(destination and boarded and logged("Gare-toi côté trottoir"));press();boarded=false
 assert(not playing and table.concat(played," "):find("_stop") and table.concat(played," "):find("_rough"))
-gen=5;stored="9,2,0,0";go(2);press();go(3);board();pos=destination;go(7);assert(not destination);boarded=false;go(3)
-assert(logged("Vérification d’adresse"));go(33);assert(not destination);boarded=true;go(2);assert(destination and logged("Attente +$25"));pos=destination;go(8);assert(not destination and fareCount==2);boarded=false;go(2);assert(fareCount==3 and string.match(stored,"^10,3,"));go(20);assert(fareCount==3)
+gen=5;stored="10,2,0,0";go(2);press();go(3);board();pos=destination;go(7);assert(not destination);boarded=false;go(3)
+assert(logged("Retrait de courses"));go(84);assert(not destination);boarded=true;go(2);assert(destination and logged("Attente +$45"));pos=destination;go(8);assert(not destination and fareCount==2);boarded=false;go(2);assert(fareCount==3 and string.match(stored,"^11,3,"));go(20);assert(fareCount==3)
+press()
+local function newTrip(done,kind)
+ gen+=1;stored=tostring(done)..",0,0,0";press();go(3);board();assert(inspect().kind==kind)
+end
+local function complete()
+ local before=fareCount;pos=destination;go(7);assert(inspect().phase=="exit");boarded=false;go(2);assert(fareCount==before+1);go(2);assert(fareCount==before+1);press()
+end
+local function stopOver(ticks)
+ pos=destination;go(7);assert(inspect().phase=="stepOut");boarded=false;go(3);assert(inspect().phase=="errand");go(ticks);assert(inspect().phase=="returning");boarded=true;go(2);assert(destination)
+end
+newTrip(9,1);assert(friendLive);pos=destination;go(7);assert(boarded and friendEnter==1 and not destination);friendIn=true;go(2);assert(destination and inspect().extra==50);pos=destination;go(7);assert(friendLeave==1);boarded=false;go(3);assert(fareCount==3);friendIn=false;go(3);assert(fareCount==4 and not friendLive);press()
+newTrip(13,5);local home=pos;stopOver(63);assert(inspect().waitBonus==48 and vector.magnitude(destination-home)<18);complete()
+newTrip(11,3);stopOver(48);local old=destination;pos=old;go(1);assert(inspect().changed and inspect().extra==35 and destination and vector.magnitude(destination-old)>120);complete()
+newTrip(12,4);stopOver(48);assert(inspect().deadline>0);pos=destination;go(7);assert(inspect().extra==65);boarded=false;go(3);press()
+newTrip(2,4);go(inspect().deadline*5+1);assert(inspect().phase=="ride" and inspect().extra==0);complete();assert(inspect()==nil)
+friendMissing=true;newTrip(9,2);assert(not requested and not friendLive);press();boarded=false;friendMissing=false
+newTrip(14,1);press();boarded=false;assert(not friendLive and not requested and not destination)
+print("Friend pickup, two exits, cleanup, grocery fallback, reroute, early/late bonus, paid round trip OK")
 print("Paused dispatch/ride/stop, both errands, reboarding, bonus and single payout OK")
 for _,m in ipairs(logs) do assert(not string.find(m,"Service interrompu",1,true),m) end
 print("Taxi : PNJ confirmé à distance avant le GPS, pas de repère sur échec, embarquement à l’arrêt, progression, paiement unique et nettoyage OK")
