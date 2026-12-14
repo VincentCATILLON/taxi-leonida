@@ -1,5 +1,6 @@
 local tick,unload
 local key=false
+local languageId,languageBroken=1,false
 local p,v,r,z=string.rep("P",16),string.rep("V",16),string.rep("R",16),string.rep("\0",16)
 local pos=vector.create(0,0,10)
 local destination=nil
@@ -25,6 +26,7 @@ function vise.native.resolve(k) return resolves and k~=missing and "0x1111111111
 function vise.native.handle_valid(h) return h==p or h==v or h==r end
 local function write3(b,x,y,z) buffer.writef32(b,0,x);buffer.writef32(b,4,y);buffer.writef32(b,8,z) end
 function vise.native.call(name,s,a,b,c,d,e,f,g,h,i)
+ if name=="LOCALIZATION::GET_CURRENT_LANGUAGE" then assert(s=="->i32");if languageBroken then error("native unavailable") end;return languageId end
  if name=="PLAYER::GET_PLAYER_PED" then return p end
  if name=="ENTITY::DOES_ENTITY_EXIST" then return a~=z end
  if name=="ENTITY::IS_ENTITY_DEAD" or name=="ENTITY::IS_ENTITY_A_MISSION_ENTITY" then return false end
@@ -69,8 +71,57 @@ end
 local function go(n) for _=1,n do tick(.2) end end
 local function press() key=true;tick(.2);key=false end
 local function logged(s) for _,v in ipairs(logs) do if string.find(v,s,1,true) then return true end end return false end
+local played,playing={},nil
+local audio={}
+function audio.play_at(path,x,y,z,options)
+ assert(playing==nil and options.volume>0 and options.volume<=1)
+ table.insert(played,path);playing=#played;return playing
+end
+function audio.playing(id) return playing==id end
+function audio.stop(id) assert(playing==id);playing=nil end
 local function load_mod()
 -- MOD HERE
+ local example={speaker="guy"}
+ speak(example,"bye",true);assert(#played==0)
+ vise.audio={play_at=function() return nil end};speak(example,"chat",false);assert(not voiceId)
+ vise.audio={play_at=function() error("no device") end};speak(example,"chat",false);assert(not voiceId)
+ vise.audio=audio
+ VOICE_VOLUME=0;speak(example,"bye",true);assert(#played==0);VOICE_VOLUME=0.75
+ DISPATCH_RADIO=false;speak(example,"pickup",true);assert(#played==0);DISPATCH_RADIO=true
+ for _,pool in pairs(cast) do
+  for _,name in ipairs(pool) do
+   for _,event in ipairs({"arrival","arrival","chat","chat","rough","rough","stop","hurry","bye","bye"}) do
+    speak({speaker=name},event,true)
+   end
+  end
+ end
+ for i=1,24 do speak(example,"pickup",true) end
+ speak(example,"chat",false);assert(#played==124)
+ local seen={};for _,path in ipairs(played) do assert(not seen[path]);seen[path]=true;print("CLIP "..path) end
+ silence();table.clear(played)
+ local expected={[0]="en","fr","de","it","es-ES","pt-BR","pl","ru","ko","zh-TW","ja","es-MX","zh-CN"}
+ for id=0,12 do
+  languageId=id;refreshLanguage(3)
+  assert(activeLocale==expected[id]);assert(utf8.len(tr("boarding"))>0)
+  for k,base in pairs(messages.en) do
+   local s=messages[activeLocale][k]
+   assert(type(s)=="string" and #s>0 and utf8.len(s) and #s<200,k)
+   if base:find("{1}",1,true) then
+    local args=if k=="pickup_ready" then {tr("tier_local"),5,12}
+     elseif k=="payment" then {321,41,98,87,633}
+     elseif k=="dropoff_instructions" then {1,2,85}
+     elseif k=="hud_trip" then {tr("tier_local"),300,85,98,"T"}
+     else {"TESTKEY"}
+    local rendered=tr(k,table.unpack(args))
+    assert(#rendered<=255 and not rendered:match("{%d+}"),k)
+    assert(rendered:find(tostring(args[1]),1,true),k)
+   end
+  end
+ end
+ languageId=99;refreshLanguage(3);assert(activeLocale=="en")
+ languageId=1;languageBroken=true;refreshLanguage(3);assert(activeLocale=="en")
+ languageBroken=false;LANGUAGE_OVERRIDE="ja";refreshLanguage(3);assert(activeLocale=="ja")
+ LANGUAGE_OVERRIDE="auto";refreshLanguage(3);assert(activeLocale=="fr")
 end
 math.randomseed(17)
 load_mod();go(10);assert(not destination and fareCount==0)
@@ -95,6 +146,8 @@ local function finish(stages)
  assert(not destination and leave>=1)
 end
 press();assert(not destination and not spawned);go(2);assert(spawned and not destination and not shown);go(1);assert(destination and shown and waiting==1 and logged("Quartier 1/5"));board();finish(1);go(3);assert(fareCount==0 and wallet==100)
+assert(played[1]:find("_pickup") and played[2]:find("_arrival") and played[3]:find("_bye"))
+assert(played[2]:match("/(%a+)_")==played[3]:match("/(%a+)_"))
 boarded=false;go(2);assert(fareCount==1 and paid>0 and autosave==1 and string.match(stored,"^2,1,"));go(30);assert(destination and logged("Ville 2/5") and fareCount==1)
 press();assert(not destination and clears>0)
 gen=1;stored="14,4,0,0";press();go(3);assert(logged("VIP 5/5"));board();local first=destination;pos=first;go(7);assert(destination and vector.magnitude(first-destination)>100 and fareCount==1);pos=destination;go(7)
@@ -112,5 +165,6 @@ missingSpawn=false;press();go(3);assert(destination);pos=destination;go(5)
 roadsideBlocked=true;boarded=true;go(2);assert(not destination and logged("Recherche d’un arrêt"))
 go(10);assert(boarded and not destination and fareCount==2)
 roadsideBlocked=false;go(5);assert(destination and boarded and logged("Gare-toi côté trottoir"));press();boarded=false
+assert(not playing and table.concat(played," "):find("_stop") and table.concat(played," "):find("_rough"))
 for _,m in ipairs(logs) do assert(not string.find(m,"Service interrompu",1,true),m) end
 print("Taxi : PNJ confirmé à distance avant le GPS, pas de repère sur échec, embarquement à l’arrêt, progression, paiement unique et nettoyage OK")

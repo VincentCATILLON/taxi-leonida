@@ -1,19 +1,833 @@
 -- Taxi Leonida: Service, VISE v0.5.2 / GTA VI 1.0.2.1 / mode histoire.
+-- Set to a locale code (for example "fr" or "ja") if your runner reports the wrong language.
+local LANGUAGE_OVERRIDE="auto"
+local VOICE_VOLUME=0.75 -- 0 = mute, 1 = full volume
+local DISPATCH_RADIO=true
+local N=vise.native
 local KEY="T"
+local messages={
+ ["fr"]={
+  tier_local="Quartier",
+  tier_city="Ville",
+  tier_express="Express",
+  tier_multi="Correspondance",
+  tier_vip="VIP",
+  gps_conflict="GPS taxi : retire ton repère de la carte, puis relance avec {1}.",
+  save_loaded="Service fermé : sauvegarde chargée.",
+  looking="Recherche d’un client. Le GPS s’affichera quand il sera en place.",
+  new_fare="Nouveau contrat automatique.",
+  search_dropoff="Client à bord. Recherche d’un arrêt au bord de la route…",
+  clear_marker="Client à bord : retire ton repère perso pour afficher la dépose.",
+  dropoff_instructions="Client à bord — arrêt {1}/{2}, {3} s. Gare-toi côté trottoir.",
+  tech_stop="Service arrêté après deux échecs techniques. Voir vise.log.",
+  payment_unconfirmed="Paiement non confirmé par VISE : pas de nouvelle tentative.",
+  payment="+${1} au portefeuille (pourboire ${2}) | confort {3}% | {4} courses | total ${5}.",
+  story_driver="Assieds-toi au volant du taxi en mode histoire.",
+  wanted="Sème d’abord la police : aucun client sous recherche.",
+  driver="Monte au volant d’un taxi.",
+  vehicle="Taxi non reconnu : prends un Stanier G2 Taxi ou un Sojourn Taxi.",
+  rooflight="Panneau taxi non détecté. Essaie un taxi dont le panneau est allumé.",
+  missing_bridge="VISE : {1} absent(s). Vérifie vise.log.",
+  wallet_unavailable="VISE::_ADD_CASH : lecture du portefeuille refusée. Aucun paiement lancé.",
+  no_pickup="Aucune prise en charge routable à proximité. Réessaie dans une zone avec des routes.",
+  save_loading="Sauvegarde en cours de chargement.",
+  story_started="Mission histoire : service fermé.",
+  free_roam="Service disponible uniquement en exploration libre.",
+  shift_end="Fin de service.",
+  unavailable="Service fermé : chauffeur ou véhicule indisponible.",
+  driver_left="Service fermé : taxi quitté.",
+  police_lost="Client perdu : police à tes trousses.",
+  no_route="Plus de point routable ici. Reprends le service ailleurs.",
+  model_failed="Le modèle du client ne s’est pas chargé.",
+  spawn_missing="Création acceptée, mais aucun client correspondant détecté.",
+  seat_missing="Client détecté, mais il n’a pas rejoint son siège.",
+  route_blocked="GPS bloqué par un autre repère.",
+  no_curb="Aucun arrêt avec accès piéton trouvé après plusieurs essais.",
+  timeout="Délai dépassé.",
+  hud_search="TAXI / Recherche d’un client / {1}: fin",
+  hud_trip="TAXI / {1} / {2} m / {3} s / confort {4}% / {5}: fin",
+  no_sidewalk="Le client n’a pas trouvé de trottoir libre.",
+  load_refused="Demande de chargement du client refusée.",
+  too_close="Taxi trop proche du point de création : recherche d’un autre client.",
+  pickup_occupied="Point de rendez-vous occupé.",
+  create_refused="Demande de création du client refusée.",
+  pickup_cancelled="Client annulé : impossible d’afficher le rendez-vous.",
+  pickup_ready="{1} {2}/5 — le client est en place. Suis le GPS. Série : {3}.",
+  npc_gone="Le client n’est plus au rendez-vous.",
+  seat_busy="Aucune place libre.",
+  boarding="Client repéré : il monte. Reste à l’arrêt.",
+  board_failed="Le client n’a pas pu monter.",
+  lost_before="Client perdu avant le départ.",
+  lost_en_route="Client perdu en route.",
+  damage="Taxi gravement endommagé.",
+  rough_drive="Client mécontent : conduite trop brutale.",
+  arrived="Destination atteinte. Laisse le client descendre.",
+  dropoff_interrupted="Dépose interrompue.",
+  error="Service interrompu :",
+ },
+ ["en"]={
+  tier_local="Local",
+  tier_city="City",
+  tier_express="Express",
+  tier_multi="Multi-stop",
+  tier_vip="VIP",
+  gps_conflict="Clear your map marker, then press {1} to restart the taxi service.",
+  save_loaded="Service closed: backup loaded.",
+  looking="Looking for a passenger. The GPS will appear once they are waiting.",
+  new_fare="A new fare will be dispatched automatically.",
+  search_dropoff="Passenger aboard. Looking for a curbside stop…",
+  clear_marker="Passenger aboard. Clear your map marker to show the drop-off.",
+  dropoff_instructions="Passenger aboard — stop {1}/{2}, {3} s. Pull over at the curb.",
+  tech_stop="Service stopped after two technical failures. See vise.log.",
+  payment_unconfirmed="Payment not confirmed by VISE: no new attempt.",
+  payment="+${1} cash (${2} tip) | Comfort {3}% | Fares: {4} | Total: ${5}.",
+  story_driver="Sit behind the wheel of the taxi in story mode.",
+  wanted="Lose the cops before taking a fare.",
+  driver="Get into the driver's seat of a taxi.",
+  vehicle="Unsupported vehicle. Drive a Stanier G2 or Sojourn.",
+  rooflight="Taxi not detected sign. Try a taxi with a lit sign.",
+  missing_bridge="VISE: {1} absent. Check vise.log.",
+  wallet_unavailable="VISE::_ADD_CASH: wallet reading refused. No payment initiated.",
+  no_pickup="No reachable pickup nearby. Try another area.",
+  save_loading="Save loading.",
+  story_started="History mission: service closed.",
+  free_roam="Service available only for free exploration.",
+  shift_end="Taxi shift ended.",
+  unavailable="Service closed: driver or vehicle unavailable.",
+  driver_left="Service closed: taxi left.",
+  police_lost="Lost customer: police on your trail.",
+  no_route="No more routable points here. Resume service elsewhere.",
+  model_failed="The client's template did not load.",
+  spawn_missing="Passenger creation was accepted, but no matching passenger was found.",
+  seat_missing="Customer detected, but he has not returned to his seat.",
+  route_blocked="GPS blocked by another landmark.",
+  no_curb="No stops with pedestrian access found after several tries.",
+  timeout="Deadline exceeded.",
+  hud_search="TAXI / Looking for a passenger / {1}: stop",
+  hud_trip="TAXI / {1} / {2} m / {3} s / Comfort {4}% / {5}: stop",
+  no_sidewalk="The customer did not find a free sidewalk.",
+  load_refused="Client load request refused.",
+  too_close="Taxi too close to the creation point: looking for another customer.",
+  pickup_occupied="Busy meeting point.",
+  create_refused="Client creation request refused.",
+  pickup_cancelled="Pickup cancelled: unable to set the waypoint.",
+  pickup_ready="{1} {2}/5 — the passenger is waiting. Follow the GPS. Streak: {3}.",
+  npc_gone="The customer is no longer there.",
+  seat_busy="No free places.",
+  boarding="The passenger is getting in. Stay stopped.",
+  board_failed="The passenger couldn't get in.",
+  lost_before="Customer lost before departure.",
+  lost_en_route="Customer lost on the way.",
+  damage="Taxi badly damaged.",
+  rough_drive="Passenger unhappy: your driving was too rough.",
+  arrived="Destination reached. Let the passenger get out.",
+  dropoff_interrupted="Deposit interrupted.",
+  error="Service interrupted:",
+ },
+ ["de"]={
+  tier_local="Nahverkehr",
+  tier_city="Stadt",
+  tier_express="Äußern",
+  tier_multi="Mehrere Stopps",
+  tier_vip="VIP",
+  gps_conflict="Taxi-GPS: Entfernen Sie Ihre Markierung von der Karte und starten Sie dann mit {1} neu.",
+  save_loaded="Dienst geschlossen: Backup geladen.",
+  looking="Suchen Sie nach einem Kunden. Das GPS wird angezeigt, wenn es an Ort und Stelle ist.",
+  new_fare="Neuer automatischer Vertrag.",
+  search_dropoff="Kunde an Bord. Auf der Suche nach einer Haltestelle am Straßenrand…",
+  clear_marker="Kunde an Bord: Entfernen Sie Ihren persönlichen Marker, um die Abgabe anzuzeigen.",
+  dropoff_instructions="Kunde an Bord – Stoppen Sie {1}/{2}, {3} s. Parken Sie am Straßenrand.",
+  tech_stop="Der Dienst wurde nach zwei technischen Ausfällen eingestellt. Siehe vise.log.",
+  payment_unconfirmed="Zahlung von VISE nicht bestätigt: kein neuer Versuch.",
+  payment="+${1} Bargeld (${2} Trinkgeld) | Komfort {3}% | Fahrten: {4} | Gesamt: ${5}.",
+  story_driver="Setzen Sie sich im Story-Modus hinter das Steuer des Taxis.",
+  wanted="Zuerst die Polizei säen: Es werden keine Kunden ermittelt.",
+  driver="Setzen Sie sich ans Steuer eines Taxis.",
+  vehicle="Nicht erkanntes Taxi: Nehmen Sie ein Stanier G2-Taxi oder ein Sojourn-Taxi.",
+  rooflight="Schild „Taxi nicht erkannt“. Versuchen Sie es mit einem Taxi mit beleuchtetem Schild.",
+  missing_bridge="VISE: {1} fehlt. Überprüfen Sie vise.log.",
+  wallet_unavailable="VISE::_ADD_CASH: Wallet-Lesung abgelehnt. Keine Zahlung veranlasst.",
+  no_pickup="Keine routbare Unterstützung in der Nähe. Versuchen Sie es erneut in einem Gebiet mit Straßen.",
+  save_loading="Laden speichern.",
+  story_started="Geschichtsmission: Dienst geschlossen.",
+  free_roam="Der Service ist nur zur kostenlosen Erkundung verfügbar.",
+  shift_end="Ende des Dienstes.",
+  unavailable="Service geschlossen: Fahrer oder Fahrzeug nicht verfügbar.",
+  driver_left="Service geschlossen: Taxi verlassen.",
+  police_lost="Verlorener Kunde: Polizei auf der Spur.",
+  no_route="Hier gibt es keine routbaren Punkte mehr. Nehmen Sie den Dienst woanders wieder auf.",
+  model_failed="Die Vorlage des Clients wurde nicht geladen.",
+  spawn_missing="Erstellung akzeptiert, aber keine passenden Clients gefunden.",
+  seat_missing="Der Kunde wurde erkannt, ist jedoch nicht zu seinem Platz zurückgekehrt.",
+  route_blocked="GPS wird durch einen anderen Orientierungspunkt blockiert.",
+  no_curb="Nach mehreren Versuchen wurden keine Haltestellen mit Fußgängerzugang gefunden.",
+  timeout="Frist überschritten.",
+  hud_search="TAXI / Suche nach einem Kunden / {1}: Ende",
+  hud_trip="TAXI / {1} / {2} m / {3} s / Komfort {4}% / {5}: Ende",
+  no_sidewalk="Der Kunde fand keinen freien Gehweg.",
+  load_refused="Client-Ladeanforderung abgelehnt.",
+  too_close="Taxi zu nah am Erstellungspunkt: Auf der Suche nach einem anderen Kunden.",
+  pickup_occupied="Belebter Treffpunkt.",
+  create_refused="Anfrage zur Clienterstellung abgelehnt.",
+  pickup_cancelled="Der Kunde hat abgesagt: Der Termin konnte nicht angezeigt werden.",
+  pickup_ready="{1} {2}/5 — der Fahrgast wartet. Folge dem Navi. Serie: {3}.",
+  npc_gone="Der Kunde ist nicht mehr da.",
+  seat_busy="Keine freien Plätze.",
+  boarding="Der Fahrgast steigt ein. Bleib stehen.",
+  board_failed="Der Kunde konnte nicht einsteigen.",
+  lost_before="Kunde vor der Abreise verloren.",
+  lost_en_route="Der Kunde hat sich unterwegs verlaufen.",
+  damage="Taxi schwer beschädigt.",
+  rough_drive="Unzufriedener Kunde: Fahrweise zu unruhig.",
+  arrived="Ziel erreicht. Lass den Fahrgast aussteigen.",
+  dropoff_interrupted="Einzahlung unterbrochen.",
+  error="Dienst unterbrochen:",
+ },
+ ["it"]={
+  tier_local="Quartiere",
+  tier_city="Città",
+  tier_express="Esprimere",
+  tier_multi="Più fermate",
+  tier_vip="VIP",
+  gps_conflict="Taxi GPS: rimuovi il tuo indicatore dalla mappa, quindi riavvia con {1}.",
+  save_loaded="Servizio chiuso: backup caricato.",
+  looking="Cerca un cliente. Il GPS visualizzerà quando è a posto.",
+  new_fare="Nuovo contratto automatico.",
+  search_dropoff="Cliente a bordo. Alla ricerca di una sosta sul ciglio della strada...",
+  clear_marker="Cliente a bordo: rimuovi il tuo contrassegno personale per visualizzare il luogo di riconsegna.",
+  dropoff_instructions="Cliente a bordo — fermata {1}/{2}, {3} s. Parcheggiare sul lato del marciapiede.",
+  tech_stop="Il servizio è stato interrotto dopo due guasti tecnici. Vedi vise.log.",
+  payment_unconfirmed="Pagamento non confermato da VISE: nessun nuovo tentativo.",
+  payment="+${1} in contanti (mancia ${2}) | Comfort {3}% | Corse: {4} | Totale: ${5}.",
+  story_driver="Siediti al volante del taxi in modalità Storia.",
+  wanted="Semini prima la polizia: nessun cliente indagato.",
+  driver="Mettiti al volante di un taxi.",
+  vehicle="Taxi non riconosciuto: prendere un Taxi Stanier G2 o un Taxi di soggiorno.",
+  rooflight="Segnale taxi non rilevato. Prova un taxi con l'insegna luminosa.",
+  missing_bridge="MORSA: {1} assente. Controllare vise.log.",
+  wallet_unavailable="VISE::_ADD_CASH: lettura portafoglio rifiutata. Nessun pagamento avviato.",
+  no_pickup="Nessun supporto instradabile nelle vicinanze. Riprovare in un'area dotata di strade.",
+  save_loading="Salva caricamento.",
+  story_started="Missione storica: servizio chiuso.",
+  free_roam="Servizio disponibile solo per l'esplorazione libera.",
+  shift_end="Fine del servizio.",
+  unavailable="Servizio chiuso: autista o veicolo non disponibile.",
+  driver_left="Servizio chiuso: taxi partito.",
+  police_lost="Cliente smarrito: polizia sulle tue tracce.",
+  no_route="Non ci sono più punti percorribili qui. Riprendere il servizio altrove.",
+  model_failed="Il modello del client non è stato caricato.",
+  spawn_missing="Creazione accettata, ma non è stato rilevato alcun client corrispondente.",
+  seat_missing="Cliente rilevato, ma non è tornato al suo posto.",
+  route_blocked="GPS bloccato da un altro punto di riferimento.",
+  no_curb="Nessuna fermata con accesso pedonale trovata dopo diversi tentativi.",
+  timeout="Scadenza superata.",
+  hud_search="TAXI / Cerca cliente / {1}: fine",
+  hud_trip="TAXI / {1} / {2} m / {3} s / comfort {4}% / {5}: fine",
+  no_sidewalk="Il cliente non ha trovato un marciapiede libero.",
+  load_refused="Richiesta di caricamento del client rifiutata.",
+  too_close="Taxi troppo vicino al punto di creazione: cercasi un altro cliente.",
+  pickup_occupied="Punto d'incontro affollato.",
+  create_refused="Richiesta di creazione del cliente rifiutata.",
+  pickup_cancelled="Cliente cancellato: impossibile visualizzare l'appuntamento.",
+  pickup_ready="{1} {2}/5 — il passeggero ti aspetta. Segui il GPS. Serie: {3}.",
+  npc_gone="Il cliente non c'è più.",
+  seat_busy="Nessun posto libero.",
+  boarding="Il passeggero sta salendo. Rimani fermo.",
+  board_failed="Il cliente non è riuscito a salire a bordo.",
+  lost_before="Cliente perso prima della partenza.",
+  lost_en_route="Il cliente si è perso per strada.",
+  damage="Taxi gravemente danneggiato.",
+  rough_drive="Cliente insoddisfatto: guida troppo brusca.",
+  arrived="Destinazione raggiunta. Lascia scendere il passeggero.",
+  dropoff_interrupted="Deposito interrotto.",
+  error="Servizio interrotto:",
+ },
+ ["es-ES"]={
+  tier_local="Barrio",
+  tier_city="Ciudad",
+  tier_express="Expresar",
+  tier_multi="Varias paradas",
+  tier_vip="personaje",
+  gps_conflict="GPS para taxi: elimina tu marcador del mapa y luego reinicia con {1}.",
+  save_loaded="Servicio cerrado: copia de seguridad cargada.",
+  looking="Buscar un cliente. El GPS mostrará cuando esté en su lugar.",
+  new_fare="Nuevo contrato automático.",
+  search_dropoff="Cliente a bordo. Buscando una parada al costado de la carretera…",
+  clear_marker="Cliente a bordo: retire su marcador personal para mostrar la entrega.",
+  dropoff_instructions="Pasajero a bordo: parada {1}/{2}, {3} s. Arrímate al bordillo.",
+  tech_stop="El servicio se detuvo después de dos fallas técnicas. Consulte vise.log.",
+  payment_unconfirmed="Pago no confirmado por VISE: no hay nuevo intento.",
+  payment="+${1} en efectivo (${2} de propina) | Comodidad {3}% | Trayectos: {4} | Total: ${5}.",
+  story_driver="Siéntate al volante del taxi en modo historia.",
+  wanted="Siembra primero a la policía: no hay clientes bajo investigación.",
+  driver="Ponte al volante de un taxi.",
+  vehicle="Taxi no reconocido: tome un Taxi Stanier G2 o un Taxi Sojourn.",
+  rooflight="Señal de taxi no detectado. Pruebe con un taxi con un letrero luminoso.",
+  missing_bridge="VISOR: {1} ausente. Consulte vise.log.",
+  wallet_unavailable="VISE::_ADD_CASH: lectura de billetera rechazada. No se inició ningún pago.",
+  no_pickup="No hay soporte enrutable cerca. Vuelve a intentarlo en una zona con carreteras.",
+  save_loading="Guardar cargando.",
+  story_started="Misión histórica: servicio cerrado.",
+  free_roam="Servicio disponible sólo para exploración gratuita.",
+  shift_end="Fin del servicio.",
+  unavailable="Servicio cerrado: conductor o vehículo no disponible.",
+  driver_left="Servicio cerrado: taxi abandonado.",
+  police_lost="Cliente perdido: la policía le sigue la pista.",
+  no_route="No más puntos enrutables aquí. Reanudar el servicio en otro lugar.",
+  model_failed="La plantilla del cliente no se cargó.",
+  spawn_missing="Se aceptó la creación, pero no se detectaron clientes coincidentes.",
+  seat_missing="Cliente detectado, pero no ha vuelto a su asiento.",
+  route_blocked="GPS bloqueado por otro punto de referencia.",
+  no_curb="No se encontraron paradas con acceso peatonal después de varios intentos.",
+  timeout="Plazo excedido.",
+  hud_search="TAXI / Búsqueda de cliente / {1}: fin",
+  hud_trip="TAXI / {1} / {2} m / {3} s / confort {4}% / {5}: final",
+  no_sidewalk="El cliente no encontró una acera libre.",
+  load_refused="Solicitud de carga del cliente rechazada.",
+  too_close="Taxi demasiado cerca del punto de creación: buscando otro cliente.",
+  pickup_occupied="Punto de encuentro ocupado.",
+  create_refused="Solicitud de creación de cliente rechazada.",
+  pickup_cancelled="Cliente cancelado: no se puede mostrar la cita.",
+  pickup_ready="{1} {2}/5 — el pasajero te espera. Sigue el GPS. Racha: {3}.",
+  npc_gone="El cliente ya no está.",
+  seat_busy="No hay plazas libres.",
+  boarding="El pasajero está subiendo. No muevas el taxi.",
+  board_failed="El cliente no pudo embarcar.",
+  lost_before="Cliente perdido antes de la salida.",
+  lost_en_route="Cliente perdido en el camino.",
+  damage="Taxi muy dañado.",
+  rough_drive="Cliente insatisfecho: conducción demasiado brusca.",
+  arrived="Has llegado. Deja que el pasajero baje.",
+  dropoff_interrupted="Depósito interrumpido.",
+  error="Servicio interrumpido:",
+ },
+ ["pt-BR"]={
+  tier_local="Bairro",
+  tier_city="Cidade",
+  tier_express="Expressar",
+  tier_multi="Várias paradas",
+  tier_vip="VIP",
+  gps_conflict="Taxi GPS: remova seu marcador do mapa e reinicie com {1}.",
+  save_loaded="Serviço fechado: backup carregado.",
+  looking="Procure um cliente. O GPS será exibido quando estiver no lugar.",
+  new_fare="Novo contrato automático.",
+  search_dropoff="Cliente a bordo. Procurando uma parada na beira da estrada…",
+  clear_marker="Cliente a bordo: remova seu marcador pessoal para exibir a entrega.",
+  dropoff_instructions="Cliente a bordo — pare {1}/{2}, {3} s. Estacione na calçada.",
+  tech_stop="O serviço foi interrompido após duas falhas técnicas. Veja vise.log.",
+  payment_unconfirmed="Pagamento não confirmado pela VISE: nenhuma nova tentativa.",
+  payment="+${1} em dinheiro (${2} de gorjeta) | Conforto {3}% | Corridas: {4} | Total: ${5}.",
+  story_driver="Sente-se ao volante do táxi no modo história.",
+  wanted="Semeie a polícia primeiro: nenhum cliente sob investigação.",
+  driver="Pegue o volante de um táxi.",
+  vehicle="Táxi não reconhecido: pegue um táxi Stanier G2 ou um táxi Sojourn.",
+  rooflight="Sinal de táxi não detectado. Experimente um táxi com uma placa acesa.",
+  missing_bridge="TORNO: {1} ausente. Verifique vise.log.",
+  wallet_unavailable="VISE::_ADD_CASH: leitura da carteira recusada. Nenhum pagamento iniciado.",
+  no_pickup="Nenhum suporte roteável próximo. Tente novamente em uma área com estradas.",
+  save_loading="Salvar carregamento.",
+  story_started="Missão histórica: serviço encerrado.",
+  free_roam="Serviço disponível apenas para exploração gratuita.",
+  shift_end="Fim do serviço.",
+  unavailable="Serviço encerrado: condutor ou veículo indisponível.",
+  driver_left="Serviço encerrado: táxi à esquerda.",
+  police_lost="Cliente perdido: polícia em seu encalço.",
+  no_route="Não há mais pontos roteáveis ​​aqui. Retome o serviço em outro lugar.",
+  model_failed="O modelo do cliente não foi carregado.",
+  spawn_missing="Criação aceita, mas nenhum cliente correspondente foi detectado.",
+  seat_missing="Cliente detectado, mas não retornou ao seu lugar.",
+  route_blocked="GPS bloqueado por outro ponto de referência.",
+  no_curb="Não foram encontradas paradas com acesso de pedestres após diversas tentativas.",
+  timeout="Prazo excedido.",
+  hud_search="TAXI / Procurar um cliente / {1}: fim",
+  hud_trip="TÁXI / {1} / {2} m / {3} s / conforto {4}% / {5}: fim",
+  no_sidewalk="O cliente não encontrou calçada livre.",
+  load_refused="Solicitação de carregamento do cliente recusada.",
+  too_close="Táxi muito próximo do ponto de criação: procurando outro cliente.",
+  pickup_occupied="Ponto de encontro movimentado.",
+  create_refused="Solicitação de criação de cliente recusada.",
+  pickup_cancelled="Cliente cancelado: não é possível exibir o compromisso.",
+  pickup_ready="{1} {2}/5 — o passageiro está esperando. Siga o GPS. Sequência: {3}.",
+  npc_gone="O cliente não está mais lá.",
+  seat_busy="Não há vagas gratuitas.",
+  boarding="O passageiro está entrando. Mantenha o táxi parado.",
+  board_failed="O cliente não conseguiu embarcar.",
+  lost_before="Cliente perdido antes da partida.",
+  lost_en_route="Cliente perdido no caminho.",
+  damage="Táxi bastante danificado.",
+  rough_drive="Cliente insatisfeito: direção muito difícil.",
+  arrived="Você chegou ao destino. Deixe o passageiro desembarcar.",
+  dropoff_interrupted="Depósito interrompido.",
+  error="Serviço interrompido:",
+ },
+ ["pl"]={
+  tier_local="Dzielnica",
+  tier_city="Miasto",
+  tier_express="Wyrazić",
+  tier_multi="Kilka przystanków",
+  tier_vip="VIP-a",
+  gps_conflict="Taxi GPS: usuń swój znacznik z mapy, a następnie uruchom ponownie za pomocą {1}.",
+  save_loaded="Usługa zamknięta: załadowano kopię zapasową.",
+  looking="Wyszukaj klienta. GPS wyświetli informację, kiedy znajdzie się na swoim miejscu.",
+  new_fare="Nowa automatyczna umowa.",
+  search_dropoff="Klient na pokładzie. Szukasz przystanku na poboczu drogi…",
+  clear_marker="Klient na pokładzie: usuń swój osobisty znacznik, aby wyświetlić informację o wysiadaniu.",
+  dropoff_instructions="Klient na pokładzie — przystanek {1}/{2}, {3} s. Parkuj od strony krawężnika.",
+  tech_stop="Usługa została zatrzymana po dwóch awariach technicznych. Zobacz imadło.log.",
+  payment_unconfirmed="Płatność niepotwierdzona przez VISE: brak nowej próby.",
+  payment="+${1} w gotówce (${2} napiwku) | Komfort {3}% | Kursy: {4} | Razem: ${5}.",
+  story_driver="Usiądź za kierownicą taksówki w trybie fabularnym.",
+  wanted="Najpierw zasiej policję: żadnych klientów objętych dochodzeniem.",
+  driver="Zasiądź za kierownicą taksówki.",
+  vehicle="Nierozpoznana taksówka: weź taksówkę Stanier G2 lub taksówkę Sojourn.",
+  rooflight="Znak nie wykrycia taksówki. Spróbuj taksówki z podświetlonym znakiem.",
+  missing_bridge="IMADŁO: brak {1}. Sprawdź vise.log.",
+  wallet_unavailable="VISE::_ADD_CASH: Odmowa odczytu portfela. Nie zainicjowano żadnej płatności.",
+  no_pickup="Brak obsługi routingu w pobliżu. Spróbuj ponownie na obszarze z drogami.",
+  save_loading="Zapisz ładowanie.",
+  story_started="Misja historyczna: usługa zamknięta.",
+  free_roam="Usługa dostępna wyłącznie w przypadku bezpłatnej eksploracji.",
+  shift_end="Koniec usługi.",
+  unavailable="Usługa zamknięta: kierowca lub pojazd niedostępny.",
+  driver_left="Usługa zamknięta: taksówka odeszła.",
+  police_lost="Zagubiony klient: policja na Twoim tropie.",
+  no_route="Nie ma już tutaj punktów, które można wyznaczać. Wznów usługę w innym miejscu.",
+  model_failed="Szablon klienta nie został załadowany.",
+  spawn_missing="Utworzenie zostało zaakceptowane, ale nie wykryto pasujących klientów.",
+  seat_missing="Klient został wykryty, ale nie wrócił na swoje miejsce.",
+  route_blocked="GPS zablokowany przez inny punkt orientacyjny.",
+  no_curb="Po kilku próbach nie znaleziono przystanków z dostępem dla pieszych.",
+  timeout="Termin przekroczony.",
+  hud_search="TAXI / Szukaj klienta / {1}: koniec",
+  hud_trip="TAXI / {1} / {2} m / {3} s / komfort {4}% / {5}: koniec",
+  no_sidewalk="Klient nie znalazł wolnego chodnika.",
+  load_refused="Żądanie załadowania klienta zostało odrzucone.",
+  too_close="Taksówka zbyt blisko miejsca utworzenia: szukam innego klienta.",
+  pickup_occupied="Zajęte miejsce spotkań.",
+  create_refused="Żądanie utworzenia klienta zostało odrzucone.",
+  pickup_cancelled="Klient anulował: nie można wyświetlić spotkania.",
+  pickup_ready="{1} {2}/5 — pasażer czeka. Jedź za wskazaniami GPS. Seria: {3}.",
+  npc_gone="Klienta już nie ma.",
+  seat_busy="Brak wolnych miejsc.",
+  boarding="Pasażer wsiada. Nie ruszaj.",
+  board_failed="Klient nie mógł wejść na pokład.",
+  lost_before="Klient zgubiony przed wyjazdem.",
+  lost_en_route="Klient zaginął po drodze.",
+  damage="Taksówka poważnie uszkodzona.",
+  rough_drive="Niezadowolony klient: zbyt nierówna jazda.",
+  arrived="Jesteś na miejscu. Pozwól pasażerowi wysiąść.",
+  dropoff_interrupted="Depozyt przerwany.",
+  error="Usługa przerwana:",
+ },
+ ["ru"]={
+  tier_local="Район",
+  tier_city="Город",
+  tier_express="Выражать",
+  tier_multi="Несколько остановок",
+  tier_vip="VIP",
+  gps_conflict="Такси GPS: удалите маркер с карты, затем перезапустите игру с помощью {1}.",
+  save_loaded="Служба закрыта: резервная копия загружена.",
+  looking="Поиск клиента. GPS отобразится, когда он будет на месте.",
+  new_fare="Новый автоматический контракт.",
+  search_dropoff="Клиент на борту. Ищем остановку на обочине дороги…",
+  clear_marker="Клиент на борту: удалите свой личный маркер, чтобы отобразить место высадки.",
+  dropoff_instructions="Клиент на борту — остановки {1}/{2}, {3} с. Припаркуйтесь со стороны обочины.",
+  tech_stop="Сервис остановился после двух технических сбоев. См. журнал виза.",
+  payment_unconfirmed="Платеж не подтвержден VISE: новых попыток нет.",
+  payment="+${1} наличными (${2} чаевых) | Комфорт {3}% | Поездок: {4} | Всего: ${5}.",
+  story_driver="Сядьте за руль такси в сюжетном режиме.",
+  wanted="Сначала посейте полицию: под следствием нет клиентов.",
+  driver="Садитесь за руль такси.",
+  vehicle="Неопознанное такси: возьмите такси Stanier G2 или такси Sojourn.",
+  rooflight="Знак «Такси не обнаружено». Попробуйте такси с горящим знаком.",
+  missing_bridge="ВИЗА: {1} отсутствует. Проверьте виза.лог.",
+  wallet_unavailable="VISE::_ADD_CASH: чтение кошелька отклонено. Платеж не инициирован.",
+  no_pickup="Никакой маршрутизируемой поддержки поблизости нет. Попробуйте еще раз в районе с дорогами.",
+  save_loading="Сохраните загрузку.",
+  story_started="История миссии: сервис закрыт.",
+  free_roam="Сервис доступен только для бесплатного исследования.",
+  shift_end="Конец обслуживания.",
+  unavailable="Услуга закрыта: водитель или транспортное средство недоступны.",
+  driver_left="Служба закрыта: такси ушло.",
+  police_lost="Потерянный клиент: полиция идет по вашему следу.",
+  no_route="Здесь больше нет точек маршрутизации. Возобновите обслуживание в другом месте.",
+  model_failed="Шаблон клиента не загрузился.",
+  spawn_missing="Создание принято, но подходящих клиентов не обнаружено.",
+  seat_missing="Клиент обнаружен, но он не вернулся на свое место.",
+  route_blocked="GPS заблокирован другим ориентиром.",
+  no_curb="После нескольких попыток не найдено остановок с пешеходным доступом.",
+  timeout="Срок превышен.",
+  hud_search="ТАКСИ / Поиск клиента / {1}: конец",
+  hud_trip="ТАКСИ / {1} / {2} м / {3} с / комфорт {4}% / {5}: конец",
+  no_sidewalk="Заказчик не нашел свободного тротуара.",
+  load_refused="Запрос на загрузку клиента отклонен.",
+  too_close="Такси слишком близко к точке создания: ищем другого клиента.",
+  pickup_occupied="Оживленное место встречи.",
+  create_refused="Запрос на создание клиента отклонен.",
+  pickup_cancelled="Клиент отменен: невозможно отобразить встречу.",
+  pickup_ready="{1} {2}/5 — пассажир ждёт. Следуйте по GPS. Серия: {3}.",
+  npc_gone="Клиента больше нет.",
+  seat_busy="Нет свободных мест.",
+  boarding="Пассажир садится. Не трогайтесь.",
+  board_failed="Клиент не смог подняться на борт.",
+  lost_before="Клиент потерян перед отъездом.",
+  lost_en_route="Клиент потерялся в пути.",
+  damage="Такси сильно повреждено.",
+  rough_drive="Недовольный клиент: слишком грубое вождение.",
+  arrived="Вы на месте. Дайте пассажиру выйти.",
+  dropoff_interrupted="Депозит прерван.",
+  error="Служба прервана:",
+ },
+ ["ko"]={
+  tier_local="동네",
+  tier_city="도시",
+  tier_express="급행",
+  tier_multi="다중 경유",
+  tier_vip="요일",
+  gps_conflict="택시 GPS: 지도에서 마커를 제거한 다음 {1}로 다시 시작하세요.",
+  save_loaded="서비스 종료: 백업이 로드되었습니다.",
+  looking="고객을 검색합니다. GPS가 제자리에 있으면 표시됩니다.",
+  new_fare="새로운 자동 계약.",
+  search_dropoff="고객이 탑승 중입니다. 길가에서 정류장을 찾고 있습니다…",
+  clear_marker="탑승한 고객: 하차 장소를 표시하려면 개인 마커를 제거하세요.",
+  dropoff_instructions="탑승한 고객 — {1}/{2}, {3} s를 중지하세요. 도로변에 주차하세요.",
+  tech_stop="두 번의 기술적 장애로 서비스가 중단되었습니다. vise.log를 참조하세요.",
+  payment_unconfirmed="VISE에서 결제가 확인되지 않음: 새로운 시도가 없습니다.",
+  payment="현금 +${1} (팁 ${2}) | 승차감 {3}% | 운행 {4}회 | 총 ${5}",
+  story_driver="스토리 모드에서 택시 운전석에 앉아보세요.",
+  wanted="경찰에 먼저 뿌리십시오. 조사중인 고객은 없습니다.",
+  driver="택시를 운전해 보세요.",
+  vehicle="인식할 수 없는 택시: Stanier G2 택시 또는 Sojourn 택시를 이용하세요.",
+  rooflight="택시가 감지되지 않음 표시. 불이 켜진 표지판이 있는 택시를 타보세요.",
+  missing_bridge="VISE: {1} 부재. vise.log를 확인하세요.",
+  wallet_unavailable="VISE::_ADD_CASH: 지갑 읽기가 거부되었습니다. 결제가 시작되지 않았습니다.",
+  no_pickup="근처에 라우팅 가능한 지원이 없습니다. 도로가 있는 지역에서 다시 시도해 보세요.",
+  save_loading="로딩을 저장합니다.",
+  story_started="역사임무 : 서비스 종료되었습니다.",
+  free_roam="무료 탐사에만 서비스가 제공됩니다.",
+  shift_end="서비스 종료.",
+  unavailable="서비스 종료: 운전기사 또는 차량 이용 불가.",
+  driver_left="서비스 종료: 택시가 남았습니다.",
+  police_lost="잃어버린 고객: 경찰이 추적 중입니다.",
+  no_route="여기에는 더 이상 라우팅 가능한 지점이 없습니다. 다른 곳에서 서비스를 재개합니다.",
+  model_failed="클라이언트의 템플릿이 로드되지 않았습니다.",
+  spawn_missing="생성이 허용되었지만 일치하는 클라이언트가 감지되지 않았습니다.",
+  seat_missing="고객이 감지했지만 자리로 돌아오지 않았습니다.",
+  route_blocked="다른 랜드마크에 의해 GPS가 차단되었습니다.",
+  no_curb="여러 번 시도한 후에도 보행자 접근이 가능한 정류장이 발견되지 않았습니다.",
+  timeout="마감일이 초과되었습니다.",
+  hud_search="TAXI / 고객 검색 / {1}: 종료",
+  hud_trip="TAXI / {1} / {2} m / {3} s / 컴포트 {4}% / {5}:종료",
+  no_sidewalk="고객이 무료 인도를 찾지 못했습니다.",
+  load_refused="클라이언트 로드 요청이 거부되었습니다.",
+  too_close="택시가 생성 지점에 너무 가까워서 다른 고객을 찾고 있습니다.",
+  pickup_occupied="바쁜 만남의 장소.",
+  create_refused="클라이언트 생성 요청이 거부되었습니다.",
+  pickup_cancelled="고객이 취소했습니다. 약속을 표시할 수 없습니다.",
+  pickup_ready="{1} {2}/5 — 승객이 기다리고 있습니다. GPS를 따라가세요. 연속 성공: {3}.",
+  npc_gone="고객은 더 이상 존재하지 않습니다.",
+  seat_busy="무료 장소가 없습니다.",
+  boarding="승객이 탑승 중입니다. 정차 상태로 기다리세요.",
+  board_failed="고객이 탑승할 수 없었습니다.",
+  lost_before="고객이 출발 전에 분실되었습니다.",
+  lost_en_route="고객이 도중에 길을 잃었습니다.",
+  damage="택시가 심하게 손상되었습니다.",
+  rough_drive="불만족스러운 고객: 너무 거칠게 운전함.",
+  arrived="목적지에 도착했습니다. 승객이 내릴 때까지 기다리세요.",
+  dropoff_interrupted="입금이 중단되었습니다.",
+  error="서비스가 중단되었습니다:",
+ },
+ ["zh-TW"]={
+  tier_local="街區",
+  tier_city="城市",
+  tier_express="快車",
+  tier_multi="多站行程",
+  tier_vip="貴賓",
+  gps_conflict="計程車 GPS：從地圖上刪除您的標記，然後使用 {1} 重新啟動。",
+  save_loaded="服務關閉：備份已載入。",
+  looking="尋找客戶。 GPS 就位後將會顯示。",
+  new_fare="新的自動合約。",
+  search_dropoff="顧客上船。想在路邊停下來…",
+  clear_marker="機上乘客：移除您的個人標記以顯示下車地點。",
+  dropoff_instructions="乘客上车 — 停靠 {1}/{2}、{3} 路。將車停在路邊。",
+  tech_stop="兩次技術故障後服務停止。請參閱 vise.log。",
+  payment_unconfirmed="VISE 未確認付款：沒有新的嘗試。",
+  payment="現金 +${1}（小費 ${2}）｜舒適度 {3}%｜行程 {4} 單｜累計 ${5}",
+  story_driver="在故事模式下坐在計程車的方向盤後面。",
+  wanted="先播報警察：沒有客戶受到調查。",
+  driver="坐在計程車的方向盤後面。",
+  vehicle="無法辨識的計程車：搭乘 Stanier G2 計程車或 Sojourn 計程車。",
+  rooflight="未偵測到計程車標誌。嘗試搭乘有發光標誌的計程車。",
+  missing_bridge="虎鉗：{1} 不存在。檢查虎鉗日誌。",
+  wallet_unavailable="VISE::_ADD_CASH：錢包讀取被拒絕。沒有發起付款。",
+  no_pickup="附近沒有可路由的支援。在有道路的區域重試。",
+  save_loading="保存載入。",
+  story_started="歷史使命：服務關閉。",
+  free_roam="服務僅適用於免費探索。",
+  shift_end="服務結束。",
+  unavailable="服務關閉：司機或車輛不可用。",
+  driver_left="服務關閉：計程車離開。",
+  police_lost="失去的顧客：警察正在追蹤你。",
+  no_route="這裡不再有可路由點。在其他地方恢復服務。",
+  model_failed="客戶端的模板未載入。",
+  spawn_missing="建立已接受，但未偵測到符合的客戶端。",
+  seat_missing="顧客發現了，但他還沒回到座位上。",
+  route_blocked="GPS 被另一個地標遮住。",
+  no_curb="多次嘗試後均未找到設有行人通道的車站。",
+  timeout="超過截止日期。",
+  hud_search="計程車/尋找顧客/{1}：結束",
+  hud_trip="TAXI / {1} / {2} m / {3} s / 舒適型 {4}% / {5}: 結束",
+  no_sidewalk="顧客沒有找到空閒的人行道。",
+  load_refused="客戶端載入請求被拒絕。",
+  too_close="計程車距離創建點太近：尋找另一位客戶。",
+  pickup_occupied="繁忙的集合點。",
+  create_refused="客戶端創建請求被拒絕。",
+  pickup_cancelled="客戶取消：無法顯示預約。",
+  pickup_ready="{1} {2}/5：乘客正在等候。請跟隨導航。連勝：{3}。",
+  npc_gone="顧客已經不在了。",
+  seat_busy="沒有免費的地方。",
+  boarding="乘客正在上車，請保持停車。",
+  board_failed="該名乘客無法登機。",
+  lost_before="客戶在出發前丟失。",
+  lost_en_route="顧客在途中迷路了。",
+  damage="計程車嚴重受損。",
+  rough_drive="顧客不滿意：駕駛太粗暴。",
+  arrived="已抵達目的地，請等乘客下車。",
+  dropoff_interrupted="存款中斷。",
+  error="服務中斷：",
+ },
+ ["ja"]={
+  tier_local="近距離",
+  tier_city="市内",
+  tier_express="急行",
+  tier_multi="複数停車",
+  tier_vip="VIP",
+  gps_conflict="タクシー GPS: マップからマーカーを削除し、{1} から再開します。",
+  save_loaded="サービスが終了しました: バックアップが読み込まれました。",
+  looking="顧客を検索します。 GPS を設置すると、GPS が表示されます。",
+  new_fare="新規自動契約。",
+  search_dropoff="お客様が乗船中。道端で停まるところを探しています…",
+  clear_marker="ご乗車のお客様: 個人マーカーを外して降車場所を表示します。",
+  dropoff_instructions="お客様が乗車中 — {1}/{2}、{3} を停止します。縁石側に駐車してください。",
+  tech_stop="2 回の技術的障害の後、サービスが停止されました。 vise.log を参照してください。",
+  payment_unconfirmed="VISE によって支払いが確認されていません: 新たな試みはありません。",
+  payment="現金 +${1}（チップ ${2}）｜快適度 {3}%｜乗車回数 {4}｜合計 ${5}",
+  story_driver="ストーリー モードでタクシーのハンドルに座ります。",
+  wanted="まず警察に通報してください。捜査中のクライアントはいません。",
+  driver="タクシーのハンドルを握ります。",
+  vehicle="認識されていないタクシー: スタニア G2 タクシーまたは滞在タクシーをご利用ください。",
+  rooflight="タクシー未検出の標識。標識が点灯しているタクシーに乗ってみましょう。",
+  missing_bridge="VISE: {1} がありません。 vise.log を確認してください。",
+  wallet_unavailable="VISE::_ADD_CASH: ウォレットの読み取りが拒否されました。支払いは開始されません。",
+  no_pickup="近くにルーティング可能なサポートがありません。道路のある場所でもう一度お試しください。",
+  save_loading="ロードを保存します。",
+  story_started="歴史ミッション: サービスは終了しました。",
+  free_roam="無料探査のみでご利用いただけるサービスです。",
+  shift_end="サービス終了。",
+  unavailable="サービス終了: ドライバーまたは車両が利用できません。",
+  driver_left="サービス終了: タクシーは出発しました。",
+  police_lost="行方不明の顧客: 警察が追跡中です。",
+  no_route="ここにはもうルーティング可能なポイントはありません。他の場所でサービスを再開します。",
+  model_failed="クライアントのテンプレートが読み込まれませんでした。",
+  spawn_missing="作成は受け入れられましたが、一致するクライアントが検出されませんでした。",
+  seat_missing="顧客は検知しましたが、席に戻っていません。",
+  route_blocked="GPS が別のランドマークによってブロックされています。",
+  no_curb="何度か試してみましたが、歩行者専用の停留所が見つかりませんでした。",
+  timeout="期限を過ぎました。",
+  hud_search="TAXI / お客様を探す / {1}: 終了",
+  hud_trip="TAXI / {1} / {2} m / {3} s / 快適 {4}% / {5}: 終了",
+  no_sidewalk="お客様は無料の歩道を見つけられませんでした。",
+  load_refused="クライアントのロード要求が拒否されました。",
+  too_close="タクシーが作成ポイントに近づきすぎます: 別の顧客を探しています。",
+  pickup_occupied="忙しい待ち合わせ場所。",
+  create_refused="クライアント作成リクエストが拒否されました。",
+  pickup_cancelled="顧客がキャンセルしました: 予定を表示できません。",
+  pickup_ready="{1} {2}/5：乗客が待っています。GPSに従ってください。連続成功：{3}。",
+  npc_gone="顧客はもういません。",
+  seat_busy="無料の場所はありません。",
+  boarding="乗客が乗り込みます。停車したまま待ってください。",
+  board_failed="お客様は乗車できませんでした。",
+  lost_before="出発前にお客様が紛失しました。",
+  lost_en_route="お客様が途中で道に迷ってしまった。",
+  damage="タクシーが大破。",
+  rough_drive="顧客の不満: 運転が荒すぎる。",
+  arrived="目的地に到着しました。乗客が降りるまで待ってください。",
+  dropoff_interrupted="入金が中断されました。",
+  error="サービスが中断されました:",
+ },
+ ["zh-CN"]={
+  tier_local="街区",
+  tier_city="城市",
+  tier_express="快车",
+  tier_multi="多站行程",
+  tier_vip="贵宾",
+  gps_conflict="出租车 GPS：从地图上删除您的标记，然后使用 {1} 重新启动。",
+  save_loaded="服务关闭：备份已加载。",
+  looking="寻找客户。 GPS 就位后将会显示。",
+  new_fare="新的自动合约。",
+  search_dropoff="顾客上船。想在路边停下来……",
+  clear_marker="机上乘客：移除您的个人标记以显示下车地点。",
+  dropoff_instructions="乘客上车 — 停靠 {1}/{2}、{3} 路。将车停在路边。",
+  tech_stop="两次技术故障后服务停止。请参阅 vise.log。",
+  payment_unconfirmed="VISE 未确认付款：没有新的尝试。",
+  payment="现金 +${1}（小费 ${2}）｜舒适度 {3}%｜行程 {4} 单｜累计 ${5}",
+  story_driver="在故事模式下坐在出租车的方向盘后面。",
+  wanted="先播报警察：没有客户受到调查。",
+  driver="坐在出租车的方向盘后面。",
+  vehicle="无法识别的出租车：乘坐 Stanier G2 出租车或 Sojourn 出租车。",
+  rooflight="未检测到出租车标志。尝试乘坐带有发光标志的出租车。",
+  missing_bridge="虎钳：{1} 不存在。检查虎钳日志。",
+  wallet_unavailable="VISE::_ADD_CASH：钱包读取被拒绝。没有发起付款。",
+  no_pickup="附近没有可路由的支持。在有道路的区域重试。",
+  save_loading="保存加载。",
+  story_started="历史使命：服务关闭。",
+  free_roam="服务仅适用于免费探索。",
+  shift_end="服务结束。",
+  unavailable="服务关闭：司机或车辆不可用。",
+  driver_left="服务关闭：出租车离开。",
+  police_lost="失去的顾客：警察正在追踪你。",
+  no_route="这里不再有可路由点。在其他地方恢复服务。",
+  model_failed="客户端的模板未加载。",
+  spawn_missing="创建已接受，但未检测到匹配的客户端。",
+  seat_missing="顾客发现了，但他还没有回到座位上。",
+  route_blocked="GPS 被另一个地标遮挡。",
+  no_curb="多次尝试后均未找到设有行人通道的车站。",
+  timeout="超过截止日期。",
+  hud_search="出租车/寻找顾客/{1}：结束",
+  hud_trip="TAXI / {1} / {2} m / {3} s / 舒适型 {4}% / {5}: 结束",
+  no_sidewalk="顾客没有找到空闲的人行道。",
+  load_refused="客户端加载请求被拒绝。",
+  too_close="出租车距离创建点太近：寻找另一位客户。",
+  pickup_occupied="繁忙的集合点。",
+  create_refused="客户端创建请求被拒绝。",
+  pickup_cancelled="客户取消：无法显示预约。",
+  pickup_ready="{1} {2}/5：乘客正在等候。请跟随导航。连胜：{3}。",
+  npc_gone="顾客已经不在了。",
+  seat_busy="没有免费的地方。",
+  boarding="乘客正在上车，请保持停车。",
+  board_failed="该乘客无法登机。",
+  lost_before="客户在出发前丢失。",
+  lost_en_route="顾客在途中迷路了。",
+  damage="出租车严重受损。",
+  rough_drive="顾客不满意：驾驶太粗暴。",
+  arrived="已抵达目的地，请等乘客下车。",
+  dropoff_interrupted="存款中断。",
+  error="服务中断：",
+ },
+ ["es-MX"]={
+  tier_local="Colonia",
+  tier_city="Ciudad",
+  tier_express="Expresar",
+  tier_multi="Varias paradas",
+  tier_vip="personaje",
+  gps_conflict="GPS para taxi: elimina tu marcador del mapa y luego reinicia con {1}.",
+  save_loaded="Servicio cerrado: copia de seguridad cargada.",
+  looking="Buscar un cliente. El GPS mostrará cuando esté en su lugar.",
+  new_fare="Nuevo contrato automático.",
+  search_dropoff="Cliente a bordo. Buscando una parada al costado de la carretera…",
+  clear_marker="Cliente a bordo: retire su marcador personal para mostrar la entrega.",
+  dropoff_instructions="Pasajero a bordo: parada {1}/{2}, {3} s. Oríllate junto a la banqueta.",
+  tech_stop="El servicio se detuvo después de dos fallas técnicas. Consulte vise.log.",
+  payment_unconfirmed="Pago no confirmado por VISE: no hay nuevo intento.",
+  payment="+${1} en efectivo (${2} de propina) | Comodidad {3}% | Viajes: {4} | Total: ${5}.",
+  story_driver="Siéntate al volante del taxi en modo historia.",
+  wanted="Siembra primero a la policía: no hay clientes bajo investigación.",
+  driver="Ponte al volante de un taxi.",
+  vehicle="Taxi no reconocido: tome un Taxi Stanier G2 o un Taxi Sojourn.",
+  rooflight="Señal de taxi no detectado. Pruebe con un taxi con un letrero luminoso.",
+  missing_bridge="VISOR: {1} ausente. Consulte vise.log.",
+  wallet_unavailable="VISE::_ADD_CASH: lectura de billetera rechazada. No se inició ningún pago.",
+  no_pickup="No hay soporte enrutable cerca. Vuelve a intentarlo en una zona con carreteras.",
+  save_loading="Guardar cargando.",
+  story_started="Misión histórica: servicio cerrado.",
+  free_roam="Servicio disponible sólo para exploración gratuita.",
+  shift_end="Fin del servicio.",
+  unavailable="Servicio cerrado: conductor o vehículo no disponible.",
+  driver_left="Servicio cerrado: taxi abandonado.",
+  police_lost="Cliente perdido: la policía le sigue la pista.",
+  no_route="No más puntos enrutables aquí. Reanudar el servicio en otro lugar.",
+  model_failed="La plantilla del cliente no se cargó.",
+  spawn_missing="Se aceptó la creación, pero no se detectaron clientes coincidentes.",
+  seat_missing="Cliente detectado, pero no ha vuelto a su asiento.",
+  route_blocked="GPS bloqueado por otro punto de referencia.",
+  no_curb="No se encontraron paradas con acceso peatonal después de varios intentos.",
+  timeout="Plazo excedido.",
+  hud_search="TAXI / Búsqueda de cliente / {1}: fin",
+  hud_trip="TAXI / {1} / {2} m / {3} s / confort {4}% / {5}: final",
+  no_sidewalk="El cliente no encontró una acera libre.",
+  load_refused="Solicitud de carga del cliente rechazada.",
+  too_close="Taxi demasiado cerca del punto de creación: buscando otro cliente.",
+  pickup_occupied="Punto de encuentro ocupado.",
+  create_refused="Solicitud de creación de cliente rechazada.",
+  pickup_cancelled="Cliente cancelado: no se puede mostrar la cita.",
+  pickup_ready="{1} {2}/5 — el pasajero te espera. Sigue el GPS. Racha: {3}.",
+  npc_gone="El cliente ya no está.",
+  seat_busy="No hay plazas libres.",
+  boarding="El pasajero está subiendo. No muevas el taxi.",
+  board_failed="El cliente no pudo embarcar.",
+  lost_before="Cliente perdido antes de la salida.",
+  lost_en_route="Cliente perdido en el camino.",
+  damage="Taxi muy dañado.",
+  rough_drive="Cliente insatisfecho: conducción demasiado brusca.",
+  arrived="Llegaste a tu destino. Deja que el pasajero se baje.",
+  dropoff_interrupted="Depósito interrumpido.",
+  error="Servicio interrumpido:",
+ },
+}
+-- LOCALIZATION::GET_CURRENT_LANGUAGE is present in build 1.0.2.1.
+-- Language IDs follow the Rockstar convention; runners can override them above.
+local gameLocales={[0]="en","fr","de","it","es-ES","pt-BR","pl","ru","ko","zh-TW","ja","es-MX","zh-CN"}
+local numericFormats={
+ dropoff_instructions={"%d","%d","%.0f"},
+ payment={"%d","%d","%.0f","%d","%d"},
+ hud_trip={"%s","%.0f","%.0f","%.0f","%s"},
+ pickup_ready={"%s","%d","%d"},
+}
+local activeLocale=nil
+local languageTimer=0
+local languageNative="LOCALIZATION::GET_CURRENT_LANGUAGE"
+local function refreshLanguage(dt)
+ languageTimer-=dt
+ if languageTimer>0 then return end
+ languageTimer=2
+ local chosen=messages[LANGUAGE_OVERRIDE] and LANGUAGE_OVERRIDE or "en"
+ local detail=""
+ if LANGUAGE_OVERRIDE=="auto" then
+  local ok,id=pcall(function()
+   if N.resolve and not N.resolve(languageNative) then return nil end
+   return N.call(languageNative,"->i32")
+  end)
+  if ok and type(id)=="number" then chosen=gameLocales[id] or "en";detail=" (game ID "..tostring(id)..")" end
+ end
+ if chosen~=activeLocale then
+  activeLocale=chosen
+  vise.log("[taxi-leonida-service] Language: "..chosen..detail)
+ end
+end
+local function tr(key,...)
+ local value=messages[activeLocale or "en"][key] or messages.en[key]
+ if select("#",...)==0 then return value end
+ local args={...}
+ local spec=numericFormats[key]
+ return (value:gsub("{(%d+)}",function(index)
+  local i=tonumber(index)
+  return if spec then string.format(spec[i],args[i]) else tostring(args[i])
+ end))
+end
+
 local REQUIRE_TAXI_LIGHT=false -- true : exige que le jeu signale le panneau taxi allumé
 local PICKUP_MIN_DISTANCE=100 -- laisse de la distance entre le taxi et le client à la création
 local WALLET,ROOFLIGHT=0x96F2DE61,0x5D24F2B3
 local SAVE="Taxi Leonida Service v1"
 local ZERO=string.rep("\0",16)
 local modes={
- {at=0,name="Quartier",pickup=180,leg=420,stops=1,pace=10,grace=52,minimum=42,base=35},
- {at=2,name="Ville",pickup=240,leg=650,stops=1,pace=12,grace=46,minimum=53,base=65},
- {at=5,name="Express",pickup=300,leg=880,stops=1,pace=15,grace=37,minimum=60,base=105},
- {at=9,name="Correspondance",pickup=340,leg=800,stops=2,pace=15,grace=35,minimum=66,base=155},
- {at=14,name="VIP",pickup=400,leg=1000,stops=2,pace=17,grace=30,minimum=74,base=220},
+ {at=0,name="tier_local",pickup=180,leg=420,stops=1,pace=10,grace=52,minimum=42,base=35},
+ {at=2,name="tier_city",pickup=240,leg=650,stops=1,pace=12,grace=46,minimum=53,base=65},
+ {at=5,name="tier_express",pickup=300,leg=880,stops=1,pace=15,grace=37,minimum=60,base=105},
+ {at=9,name="tier_multi",pickup=340,leg=800,stops=2,pace=15,grace=35,minimum=66,base=155},
+ {at=14,name="tier_vip",pickup=400,leg=1000,stops=2,pace=17,grace=30,minimum=74,base=220},
 }
 local CLIENTS={"a_m_o_aa_tourist_mixed_mixed_high_00","a_f_o_aa_tourist_mixed_mixed_high_00","a_m_o_aa_retireebeachlocal_casual_mixed_mid_00","a_f_o_aa_retireebeachlocal_casual_mixed_mid_00"}
-local N=vise.native
 local function n(name,sig,...) return N.call(name,sig,...) end
 local function optional(...) return pcall(n,...) end
 local function valid(h) return h and N.handle_valid(h) end
@@ -57,7 +871,7 @@ local function gps(at)
  -- VODKA/LARP: the dedicated VISE route faulted even though it registered at bootstrap.
  local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
  if not checked or active~=false then
-  hint("GPS taxi : retire ton repère de la carte, puis relance avec "..KEY..".")
+  hint(tr("gps_conflict",KEY))
   return false
  end
  if optional("HUD::_SET_NEW_WAYPOINT_AT_COORD","f32,f32,f32,i32->",at.x,at.y,at.z,0) then
@@ -94,7 +908,49 @@ local function clearRider(t)
   unpin(t.rider); t.rider=nil
  end
 end
+-- A separate sound channel; never touch game speech or the gameplay RNG for audio.
+local cast={m={"guy","andrew","brian","roger","eric"},f={"ava","emma","jenny","michelle","aria"}}
+local speakers={"christopher","steffan"}
+local cursor={}
+local voiceId,voiceWarning=nil,false
+local function rotate(group,count)
+ local index=cursor[group]
+ if not index then
+  local seed=if vise.perf and vise.perf.now_ms then vise.perf.now_ms() else 0
+  index=math.floor(seed)%count
+ end
+ index=index%count+1;cursor[group]=index;return index
+end
+local function silence()
+ if voiceId and vise.audio and vise.audio.stop then pcall(vise.audio.stop,voiceId) end
+ voiceId=nil
+end
+local function speak(t,event,urgent)
+ local audio=vise.audio
+ if VOICE_VOLUME<=0 or not audio or not audio.play_at then return end
+ if event=="pickup" and not DISPATCH_RADIO then return end
+ if voiceId then
+  local ok,busy=pcall(audio.playing,voiceId)
+  if ok and busy and not urgent then return end
+  silence()
+ end
+ local name=t.speaker
+ if event=="pickup" then
+  name=speakers[rotate("radio",#speakers)]
+  event..=tostring(rotate(name,12))
+ elseif not name then return
+ elseif event=="arrival" or event=="bye" or event=="rough" or event=="chat" then
+  event..=tostring(rotate(name..event,2))
+ end
+ local path="taxi_us/"..name.."_"..event..".opus"
+ local ok,id=pcall(audio.play_at,path,0,0,0,{volume=math.clamp(VOICE_VOLUME,0,1)})
+ if ok and type(id)=="number" then voiceId=id
+ elseif not voiceWarning then
+  voiceWarning=true;vise.log("[taxi-leonida-service] Audio unavailable; check scripts/"..path)
+ end
+end
 local function endShift(text)
+ silence()
  local t=session; session=nil; caption=nil
  gps(nil); objective(nil); clearRider(t)
  if text then hint(text) end
@@ -104,7 +960,7 @@ local function loadProfile()
  local ok,g,data,status=pcall(vise.gameui.save_get,SAVE)
  if not ok or type(g)~="number" then return true end
  if generation~=g then
-  if session then endShift("Service fermé : sauvegarde chargée.") end
+  if session then endShift(tr("save_loaded")) end
   generation=g
   local a,b,c,d=string.match(type(data)=="string" and data or "","^(%d+),(%d+),(%d+),(%d+)$")
   profile={done=tonumber(a) or 0,streak=tonumber(b) or 0,earned=tonumber(c) or 0,best=tonumber(d) or 0}
@@ -138,7 +994,7 @@ local function nextContract(t,origin)
  t.level=modes[rank]; t.rank=rank
  local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
  if not checked or active~=false then
-  hint("GPS taxi : retire ton repère de la carte, puis relance avec "..KEY..".")
+  hint(tr("gps_conflict",KEY))
   return false
  end
  local a,heading=point(origin,t.level.pickup,t.previous,PICKUP_MIN_DISTANCE)
@@ -146,14 +1002,14 @@ local function nextContract(t,origin)
  t.pick,t.heading,t.target=a,heading,nil
  t.phase="prepare";t.time=0;t.hold=0;t.stage=0;t.comfort=100;t.rawDistance=0;t.seat=nil;t.lost=0;t.sample=0
  t.max=12; t.lastSample=nil; t.grace=0
- brief(t,"Recherche d’un client. Le GPS s’affichera quand il sera en place.")
+ brief(t,tr("looking"))
  return true
 end
 local function retry(t,text,failed)
  clearRider(t); gps(nil); objective(nil); caption=nil
  if failed and profile.streak>0 then profile.streak=0; save() end
  t.phase="dispatch";t.time=0;t.max=failed and 7 or 5
- hint(text.." Nouveau contrat automatique.")
+ hint(text.." "..tr("new_fare"))
 end
 local function closest(a,r)
  buffer.fill(pedBuf,0,0)
@@ -211,7 +1067,7 @@ local function depart(t,at)
   t.routeTries+=1
   local dest,road,lateral,heading=dropoff(at,t,math.max(0.35,1-(t.routeTries-1)*0.16))
   if not dest then
-   if t.routeTries==1 then brief(t,"Client à bord. Recherche d’un arrêt au bord de la route…") end
+   if t.routeTries==1 then brief(t,tr("search_dropoff")) end
    return
   end
   t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading}
@@ -219,7 +1075,7 @@ local function depart(t,at)
  local dest=t.dropPlan.at
  local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
  if not checked or active~=false then
-  if not t.routeWarned then hint("Client à bord : retire ton repère perso pour afficher la dépose.");t.routeWarned=true end
+  if not t.routeWarned then hint(tr("clear_marker"));t.routeWarned=true end
   return
  end
  if not gps(dest) then return end
@@ -227,11 +1083,11 @@ local function depart(t,at)
  t.rawDistance+=distance(at,dest)
  t.max=math.max(32,distance(at,dest)/t.level.pace+t.level.grace)
  t.phase="ride"
- brief(t,string.format("Client à bord — arrêt %d/%d, %.0f s. Gare-toi côté trottoir.",t.stage,t.level.stops,t.max))
+ brief(t,tr("dropoff_instructions",t.stage,t.level.stops,t.max))
 end
 local function pickupFailure(t,text)
  t.pickupFailures=(t.pickupFailures or 0)+1
- if t.pickupFailures>=2 then endShift(text.." Service arrêté après deux échecs techniques. Voir vise.log.")
+ if t.pickupFailures>=2 then endShift(text.." "..tr("tech_stop"))
  else retry(t,text,false) end
 end
 local function pay(t)
@@ -242,89 +1098,93 @@ local function pay(t)
  local reward=t.level.base+math.floor(t.rawDistance/24)+tip
  local ok,balance=optional("VISE::_ADD_CASH","u32,i64->i64",WALLET,reward)
  local amount=ok and tonumber(balance)
- if not amount or amount<0 then endShift("Paiement non confirmé par VISE : pas de nouvelle tentative."); return end
+ if not amount or amount<0 then endShift(tr("payment_unconfirmed")); return end
  profile.done+=1;profile.streak+=1;profile.earned+=reward;profile.best=math.max(profile.best,reward)
  save()
- retry(t,string.format("+$%d au portefeuille (pourboire $%d) | confort %.0f%% | %d courses | total $%d.",reward,tip,t.comfort,profile.done,profile.earned),false)
+ retry(t,tr("payment",reward,tip,t.comfort,profile.done,profile.earned),false)
 end
 local function start(p,at)
- if not p or not at then hint("Assieds-toi au volant du taxi en mode histoire."); return end
- if wanted(p)>0 then hint("Sème d’abord la police : aucun client sous recherche."); return end
+ if not p or not at then hint(tr("story_driver")); return end
+ if wanted(p)>0 then hint(tr("wanted")); return end
  local v=vehicle(p)
- if not exists(v) or seat(v,-1)~=p then hint("Monte au volant d’un taxi."); return end
+ if not exists(v) or seat(v,-1)~=p then hint(tr("driver")); return end
  local m=model(v)
- if m~=hash("stanierg2") and m~=hash("minivan") then hint("Taxi non reconnu : prends un Stanier G2 Taxi ou un Sojourn Taxi."); return end
+ if m~=hash("stanierg2") and m~=hash("minivan") then hint(tr("vehicle")); return end
  local roof=n("VEHICLE::_GET_LIGHTS_STATE","h,u32->b",v,ROOFLIGHT)
- if REQUIRE_TAXI_LIGHT and not roof then hint("Panneau taxi non détecté. Essaie un taxi dont le panneau est allumé."); return end
+ if REQUIRE_TAXI_LIGHT and not roof then hint(tr("rooflight")); return end
  local missing={}
  if N.resolve then
   if not N.resolve("VISE::_ADD_CASH") then table.insert(missing,"VISE::_ADD_CASH") end
   if not N.resolve("VISE::_CREATE_PED") then table.insert(missing,"VISE::_CREATE_PED") end
  end
  if #missing>0 then
-  hint("VISE : "..table.concat(missing,", ").." absent(s). Vérifie vise.log.")
+   hint(tr("missing_bridge",table.concat(missing,", ")))
   return
  end
  local ok,cash=optional("VISE::_ADD_CASH","u32,i64->i64",WALLET,0)
- if not ok or not tonumber(cash) or tonumber(cash)<0 then hint("VISE::_ADD_CASH : lecture du portefeuille refusée. Aucun paiement lancé."); return end
+ if not ok or not tonumber(cash) or tonumber(cash)<0 then hint(tr("wallet_unavailable")); return end
  session={p=p,v=v,model=m,phase="dispatch",time=0,max=0,previous=nil}
  if not roof then vise.log("[taxi-leonida-service] Panneau taxi non signalé : châssis compatible accepté.") end
- if not nextContract(session,at) then endShift("Aucune prise en charge routable à proximité. Réessaie dans une zone avec des routes.") end
+ if not nextContract(session,at) then endShift(tr("no_pickup")) end
 end
 local function tick(dt)
  local key=vise.input.just_pressed(KEY)
  if not key and not session then return end
- if not loadProfile() then if key then hint("Sauvegarde en cours de chargement.") end; return end
+ if not loadProfile() then if key then hint(tr("save_loading")) end; return end
  if vise.gameui and vise.gameui.mission_flag then
   local ok,story=pcall(vise.gameui.mission_flag)
-  if ok and story==true then if session then endShift("Mission histoire : service fermé.") elseif key then hint("Service disponible uniquement en exploration libre.") end; return end
+  if ok and story==true then if session then endShift(tr("story_started")) elseif key then hint(tr("free_roam")) end; return end
  end
- if key and session then endShift("Fin de service."); return end
+ if key and session then endShift(tr("shift_end")); return end
  local p=n("PLAYER::GET_PLAYER_PED","i32->h",0)
  local at=alive(p) and pos(p) or nil
  if key then start(at and p,at); return end
  local t=session
  if not t then return end
- if not at or p~=t.p or not alive(t.v) then endShift("Service fermé : chauffeur ou véhicule indisponible."); return end
+ if not at or p~=t.p or not alive(t.v) then endShift(tr("unavailable")); return end
  if vehicle(p)~=t.v or seat(t.v,-1)~=p then
   t.lost=(t.lost or 0)+dt
-  if t.lost>5 then endShift("Service fermé : taxi quitté.") end
+  if t.lost>5 then endShift(tr("driver_left")) end
   return
  end
  t.lost=0
- if wanted(p)>0 then endShift("Client perdu : police à tes trousses."); if profile.streak>0 then profile.streak=0;save() end; return end
+ if wanted(p)>0 then endShift(tr("police_lost")); if profile.streak>0 then profile.streak=0;save() end; return end
  local v=t.v; local k=speed(v); at=pos(v) or at
  t.time+=dt
  if t.phase=="dispatch" then
-  if t.time>=t.max then t.paid=false;if not nextContract(t,at) then endShift("Plus de point routable ici. Reprends le service ailleurs.") end end; return
+  if t.time>=t.max then t.paid=false;if not nextContract(t,at) then endShift(tr("no_route")) end end; return
  end
  if t.time>t.max then
-  if t.phase=="model" then pickupFailure(t,"Le modèle du client ne s’est pas chargé.")
-  elseif t.phase=="spawn" then pickupFailure(t,"Création acceptée, mais aucun client correspondant détecté.")
-  elseif t.phase=="board" then pickupFailure(t,"Client détecté, mais il n’a pas rejoint son siège.")
-  elseif t.phase=="routing" then retry(t,if t.routeWarned then "GPS bloqué par un autre repère." else "Aucun arrêt avec accès piéton trouvé après plusieurs essais.",false)
-  else retry(t,"Délai dépassé.",true) end
+  if t.phase=="model" then pickupFailure(t,tr("model_failed"))
+  elseif t.phase=="spawn" then pickupFailure(t,tr("spawn_missing"))
+  elseif t.phase=="board" then pickupFailure(t,tr("seat_missing"))
+  elseif t.phase=="routing" then retry(t,if t.routeWarned then tr("route_blocked") else tr("no_curb"),false)
+  else retry(t,tr("timeout"),true) end
   return
  end
  local target=t.target or t.pick
- caption=if t.phase=="prepare" or t.phase=="model" or t.phase=="spawn" then "TAXI / Recherche d’un client / "..KEY..": fin"
-  else string.format("TAXI / %s / %.0f m / %.0f s / confort %.0f%% / %s: fin",t.level.name,distance(at,target),t.max-t.time,t.comfort,KEY)
+ caption=if t.phase=="prepare" or t.phase=="model" or t.phase=="spawn" then tr("hud_search",KEY)
+  else tr("hud_trip",tr(t.level.name),distance(at,target),t.max-t.time,t.comfort,KEY)
  if t.phase=="prepare" then
   local spawn,head=curb(t)
-  if not spawn then pickupFailure(t,"Le client n’a pas trouvé de trottoir libre.");return end
-  t.spawn=spawn;t.riderHash=hash(CLIENTS[math.random(#CLIENTS)])
+  if not spawn then pickupFailure(t,tr("no_sidewalk"));return end
+  local client=CLIENTS[math.random(#CLIENTS)]
+  local group=if client:sub(1,4)=="a_f_" then "f" else "m"
+  t.speaker=cast[group][rotate(group,#cast[group])]
+  t.chatted=false;t.warned=false;t.rushed=false
+  t.spawn=spawn;t.riderHash=hash(client)
   t.spawnHead=head;t.modelRequested=true
-  if not optional("STREAMING::REQUEST_MODEL","u64->",t.riderHash) then pickupFailure(t,"Demande de chargement du client refusée.");return end
+  if not optional("STREAMING::REQUEST_MODEL","u64->",t.riderHash) then pickupFailure(t,tr("load_refused"));return end
   t.phase="model";t.time=0;t.max=12;t.poll=0
   vise.log("[taxi-leonida-service] Préparation du client à "..string.format("%.0f m.",distance(at,t.pick)))
  elseif t.phase=="model" then
   if t.time<t.poll then return end;t.poll=t.time+0.2
   if not n("STREAMING::HAS_MODEL_LOADED","u64->b",t.riderHash) then return end
-  if distance(at,t.pick)<PICKUP_MIN_DISTANCE then pickupFailure(t,"Taxi trop proche du point de création : recherche d’un autre client.");return end
+  if distance(at,t.pick)<PICKUP_MIN_DISTANCE then pickupFailure(t,tr("too_close"));return end
   local spawn=t.spawn
-  if closest(spawn,8) then pickupFailure(t,"Point de rendez-vous occupé.");return end
+  if closest(spawn,8) then pickupFailure(t,tr("pickup_occupied"));return end
   local ok,accepted=optional("VISE::_CREATE_PED","u64,v3,f32->i32",t.riderHash,spawn.x,spawn.y,spawn.z,t.spawnHead)
-  if not ok or accepted~=1 then pickupFailure(t,"Demande de création du client refusée.");return end
+  if not ok or accepted~=1 then pickupFailure(t,tr("create_refused"));return end
   t.phase="spawn";t.time=0;t.max=14;t.poll=0
   vise.log("[taxi-leonida-service] Création client acceptée : "..t.riderHash)
  elseif t.phase=="spawn" then
@@ -337,31 +1197,33 @@ local function tick(dt)
   n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",rider,true,true)
   optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false
   optional("TASK::TASK_STAND_STILL","h,i32->",rider,math.ceil(t.max*1000))
-  if not gps(t.pick) then endShift("Client annulé : impossible d’afficher le rendez-vous.");return end
-  brief(t,string.format("%s %d/5 — le client est en place. Suis le GPS. Série : %d.",t.level.name,t.rank,profile.streak))
+  if not gps(t.pick) then endShift(tr("pickup_cancelled"));return end
+  brief(t,tr("pickup_ready",tr(t.level.name),t.rank,profile.streak))
+  speak(t,"pickup",true)
  elseif t.phase=="waiting" then
-  if not alive(t.rider) then pickupFailure(t,"Le client n’est plus au rendez-vous.");return end
+  if not alive(t.rider) then pickupFailure(t,tr("npc_gone"));return end
   t.hold=if distance(at,t.pick)<=12 and k<1 then t.hold+dt else 0
   if t.hold<0.7 then return end
   t.seat=findSeat(t)
-  if t.seat==nil then retry(t,"Aucune place libre.",true);return end
+  if t.seat==nil then retry(t,tr("seat_busy"),true);return end
   t.phase="board";t.time=0;t.max=22
   n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,t.seat,1,0)
-  brief(t,"Client repéré : il monte. Reste à l’arrêt.")
+  brief(t,tr("boarding"))
  elseif t.phase=="board" then
-  if not alive(t.rider) or k>2.5 or distance(at,t.pick)>19 then retry(t,"Le client n’a pas pu monter.",true);return end
+  if not alive(t.rider) or k>2.5 or distance(at,t.pick)>19 then retry(t,tr("board_failed"),true);return end
   if seat(v,t.seat)==t.rider then
    t.pickupFailures=0
+   speak(t,"arrival",true)
    t.health=n("VEHICLE::GET_VEHICLE_BODY_HEALTH","h->f32",v)
    routing(t);depart(t,at)
   end
  elseif t.phase=="routing" then
-  if not alive(t.rider) or seat(v,t.seat)~=t.rider then retry(t,"Client perdu avant le départ.",true);return end
+  if not alive(t.rider) or seat(v,t.seat)~=t.rider then retry(t,tr("lost_before"),true);return end
   depart(t,at)
  elseif t.phase=="ride" then
-  if not alive(t.rider) or seat(v,t.seat)~=t.rider then retry(t,"Client perdu en route.",true);return end
+  if not alive(t.rider) or seat(v,t.seat)~=t.rider then retry(t,tr("lost_en_route"),true);return end
   local health=n("VEHICLE::GET_VEHICLE_BODY_HEALTH","h->f32",v)
-  if health<=0.12 then endShift("Taxi gravement endommagé.");return end
+  if health<=0.12 then endShift(tr("damage"));return end
   if health<t.health-0.007 then t.comfort-=math.min(40,(t.health-health)*125);t.health=health end
   local rawVx,rawVy=n("ENTITY::GET_ENTITY_VELOCITY","h,i32->v3",v,-1)
   t.sample=(t.sample or 0)+dt;t.grace=math.max(0,t.grace-dt)
@@ -370,28 +1232,38 @@ local function tick(dt)
    if t.lastSample and t.grace<=0 and distance(cur,t.lastSample)/t.sample>(t.rank>=4 and 11 or 15) and k>5 then t.comfort-=t.rank>=4 and 3 or 2;t.grace=1.2 end
    t.lastSample=cur;t.sample=0
   end
-  if t.comfort<t.level.minimum then retry(t,"Client mécontent : conduite trop brutale.",true);return end
+  if not t.warned and t.comfort<=88 then
+   t.warned=true;speak(t,"rough",true)
+  elseif not t.rushed and t.time>=t.max*0.8 and distance(at,t.target)>70 then
+   t.rushed=true;speak(t,"hurry",false)
+  elseif not t.chatted and not t.warned and not t.rushed and t.time>12 and distance(at,t.target)>120 then
+   t.chatted=true;speak(t,"chat",false)
+  end
+  if t.comfort<t.level.minimum then retry(t,tr("rough_drive"),true);return end
   local plan=t.dropPlan
   local progress=((at.x-plan.road.x)*math.cos(plan.heading)+(at.y-plan.road.y)*math.sin(plan.heading))/plan.lateral
   t.hold=if distance(at,t.target)<=5 and progress>=0.5 and k<1 then t.hold+dt else 0
   if t.hold<1 then return end
   if t.stage<t.level.stops then
+   speak(t,"stop",true)
    routing(t);depart(t,at)
    return
   end
   t.phase="exit";t.time=0;t.max=8;gps(nil)
   n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",t.rider,v,0,ZERO,0,0)
-  brief(t,"Destination atteinte. Laisse le client descendre.")
+  brief(t,tr("arrived"))
+  speak(t,"bye",true)
  elseif t.phase=="exit" then
-  if not alive(t.rider) or k>2.5 or distance(at,t.target)>16 then retry(t,"Dépose interrompue.",true);return end
+  if not alive(t.rider) or k>2.5 or distance(at,t.target)>16 then retry(t,tr("dropoff_interrupted"),true);return end
   if seat(v,t.seat)~=t.rider and vehicle(t.rider)~=v then pay(t) end
  end
 end
 local errors=0
 vise.on_tick(function(dt)
  if errors>=3 then return end
+ refreshLanguage(math.clamp(tonumber(dt) or 0,0,0.2))
  local ok,err=pcall(tick,math.clamp(tonumber(dt) or 0,0,0.2))
- if not ok then errors+=1;pcall(endShift);hint("Service interrompu : "..tostring(err)) end
+ if not ok then errors+=1;pcall(endShift);hint(tr("error").." "..tostring(err)) end
 end)
 if vise.ui and vise.ui.on_hud and vise.ui.draw_text then
  vise.ui.on_hud(function() if caption then vise.ui.draw_text(28,92,caption,1,0.92,0.53,1) end end)

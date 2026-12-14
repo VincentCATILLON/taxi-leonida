@@ -1,6 +1,6 @@
 # Taxi Leonida
 
-![Taxi Leonida — a passenger steps out of an orange taxi](media/portwatch/banner.png)
+![Taxi Leonida — a passenger steps out of an orange taxi](https://raw.githubusercontent.com/v3ry/taxi-leonida/main/media/portwatch/banner.png)
 
 A story-mode taxi career for GTA VI, built with [VISE](https://github.com/letilav0/VISE). Pick up NPC passengers, drive them to curbside stops, earn in-game cash, and unlock harder fares as you build a streak.
 
@@ -15,22 +15,34 @@ portwatch-verify-qfqzg5b4azvp
 
 ## Install and play
 
-1. Download `Taxi-Leonida-v1.0.0.zip` from the [release page](https://github.com/v3ry/taxi-leonida/releases/tag/v1.0.0).
-2. With the game closed, copy `taxi-leonida-service.luau` into the VISE `scripts` directory, typically `vodka-win64/scripts/`. Remove any older copy of the service and the legacy `03-taxi-leonida.luau` if installed. Keep a separate save when trying mods.
+1. Download [Taxi-Leonida-v1.1.0.zip](https://github.com/v3ry/taxi-leonida/releases/tag/v1.1.0) and extract it.
+2. With the game closed, copy **both** `taxi-leonida-service.luau` and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods.
 3. In free roam, get into the driver's seat of an existing **Stanier G2** or **Sojourn** and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
 4. Follow the GPS to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
 
-The five tiers add longer routes, tighter timing and multi-stop fares. The service uses the game's standard waypoint and will not replace your own: clear a manual waypoint before starting. Drop-offs look for a usable roadside stop with pedestrian access; they do not target specific building entrances. The scripts included in this release display **French** in-game text.
+The five tiers add longer routes, tighter timing and multi-stop fares. The service uses the game's standard waypoint and will not replace your own: clear a manual waypoint before starting. Drop-offs look for a usable roadside stop with pedestrian access; they do not target specific building entrances.
+
+## US voice pack
+
+Ten synthetic American passenger voices and two radio dispatchers deliver 124 original lines. The dispatcher calls when the pickup is confirmed. A rider keeps the same voice from boarding to drop-off. Longer trips can trigger small talk, a request to hurry, or a reaction to rough driving. Multi-stop fares have an extra cue.
+
+Set `VOICE_VOLUME` at the top of the script from `0` (mute) to `1` (full volume), or set `DISPATCH_RADIO=false` for passengers only. No extra key or online service is required. The clips play through VISE's `audio.play_at` on Windows, centered, without replacing game dialogue or animating lips. Original game speech can still be heard. If audio isn't available, missions continue silently. Check that `scripts/taxi_us/ava_arrival1.opus` exists and, on Windows N, install the Media Feature Pack if needed.
+
+The [dialogue list](voices.tsv) includes the US voice names. Speech was synthesized with Microsoft English (US) voices via edge-tts and encoded as mono Ogg Opus. These are not recordings from the game. Playback and mixing have not been tested in a live game.
+
+## In-game languages
+
+The service tries to follow the current game text language. Supported translations: English, French, German, Italian, Spanish (Spain), Spanish (Mexico), Brazilian Portuguese, Polish, Russian, Japanese, Korean, Simplified Chinese and Traditional Chinese. No network access is required in-game. Prompts are translated, not voices. Some diagnostic log messages remain in French.
+
+If the runner doesn't expose the language or returns an unknown ID, the service uses English. If your runner reports the wrong language, change `LANGUAGE_OVERRIDE` at the top of `taxi-leonida-service.luau` from `"auto"` to `"en"`, `"fr"`, `"de"`, `"it"`, `"es-ES"`, `"es-MX"`, `"pt-BR"`, `"pl"`, `"ru"`, `"ja"`, `"ko"`, `"zh-CN"` or `"zh-TW"`, then reload. Check the `Language:` line in `vise.log`. Language detection, formatting and fallback were tested with mocks; actual runner IDs and font rendering still need a live check.
 
 ## Experimental: TOTO spawner
 
-The optional [`experimental/taxi-toto.luau`](experimental/taxi-toto.luau) is **not included in the installation ZIP**. It is not required for missions. To test it, add it beside the service script, then type **T O T O** quickly while on foot near a clear road. If prompted, enter the new Stanier and exit without moving it so the script can identify it before applying the Taxi 1 preset.
-
-**Known issue:** On the tested runner the Taxi 1 preset has rendered the wheels, plate and roof sign without the body. The experimental version logs and attempts to restore the stock chassis slot if it changes, but this does not prove that the body will render. If it is invisible, remove the optional script and use an existing vehicle instead. For reports, include the `[taxi-toto] Châssis` lines from `vise.log` and the VISE and game versions. Do not upload full logs containing private information.
+The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.1.0/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
 
 ## Uninstall
 
-Close the game and remove the Luau files you installed from `scripts/`. Removing them disables the mod; it does not reverse previously earned in-game cash or erase career data already written to your save.
+Close the game and remove `scripts/taxi_us/` and the Luau files you installed. Removing them disables the mod; it does not reverse previously earned in-game cash or erase career data already written to your save.
 
 ## Development
 

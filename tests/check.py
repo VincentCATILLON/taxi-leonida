@@ -33,7 +33,18 @@ def main():
             smoke = Path(tmp) / script.name
             smoke.write_text(template.replace('-- MOD HERE', script.read_text(encoding='utf-8')),
                              encoding='utf-8')
-            subprocess.run([os.environ.get('LUAU', 'luau'), str(smoke)], check=True)
+            output = subprocess.check_output([os.environ.get('LUAU', 'luau'), str(smoke)], encoding='utf-8')
+            clips = set()
+            for line in output.splitlines():
+                if line.startswith('CLIP '):
+                    clips.add(line[5:])
+                else:
+                    print(line)
+            if source.startswith('scripts/'):
+                assets = {f'taxi_us/{p.name}' for p in (ROOT / 'scripts/taxi_us').glob('*.opus')}
+                if clips != assets or len(clips) != 124:
+                    raise ValueError(f'Audio mismatch: {clips ^ assets}')
+                print(f'All {len(clips)} voices and lines resolved; 13 UI locales checked.')
 
 
 if __name__ == '__main__':
