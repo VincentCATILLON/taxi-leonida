@@ -29,9 +29,10 @@ function vise.gameui.save_set(name,g,s) assert(name=="Taxi Leonida Service v1" a
 function vise.native.resolve(k) return resolves and k~=missing and "0x1111111111111111" or nil end
 function vise.native.handle_valid(h) return h==p or h==v or h==r or h==buddy end
 local function write3(b,x,y,z) buffer.writef32(b,0,x);buffer.writef32(b,4,y);buffer.writef32(b,8,z) end
+local stepMs=200
 local gameMs,frozen=0,false
 function vise.native.call(name,s,a,b,c,d,e,f,g,h,i)
- if name=="MISC::GET_GAME_TIMER" then if not frozen then gameMs+=200 end;return gameMs end
+ if name=="MISC::GET_GAME_TIMER" then if not frozen then gameMs+=stepMs end;return gameMs end
  if name=="LOCALIZATION::GET_CURRENT_LANGUAGE" then assert(s=="->i32");if languageBroken then error("native unavailable") end;return languageId end
  if name=="PLAYER::GET_PLAYER_PED" then return p end
  if name=="ENTITY::DOES_ENTITY_EXIST" then return a~=z end
@@ -206,8 +207,8 @@ destination=nil;press();go(3);assert(destination);destination=personal;press();a
 destination=nil;modelReady=false;press();local c0,q0=creates,releases;go(24);assert(requested and creates==c0 and not destination);press();assert(not requested and releases==q0+1)
 modelReady=true;missingSpawn=true;press();go(74);assert(not requested and not destination and creates==c0+1 and logged("aucun client correspondant"));go(110);assert(not requested and not destination and creates==c0+2 and logged("arrêté après deux échecs"));go(100);assert(not destination and fareCount==2)
 assert(dedicatedCalls==0)
-missingSpawn=false;press();go(3);assert(destination);pos=destination;go(5)
-roadsideBlocked=true;boarded=true;go(2);assert(not destination and logged("Recherche d’un arrêt"))
+missingSpawn=false;press();go(3);assert(destination);pos=destination;roadsideBlocked=true;go(5)
+boarded=true;go(2);assert(not destination and logged("Recherche d’un arrêt"))
 go(10);assert(boarded and not destination and fareCount==2)
 roadsideBlocked=false;go(5);assert(destination and boarded and logged("Gare-toi côté trottoir"));press();boarded=false
 assert(not playing and table.concat(played," "):find("_stop") and table.concat(played," "):find("_rough"))
@@ -241,11 +242,16 @@ realSeat=1;gen+=1;stored="0,4,0,0";press();go(4);pos=destination;go(6);realSeat=
 press();go(4);pos=destination;go(6);count=enter;go(205);assert(enter==count+1 and inspect().phase=="dispatch" and stored=="0,4,0,0");press()
 press();go(4);pos=destination;go(6);mph=4;go(9);assert(inspect().phase=="dispatch" and logged("left pickup"));mph=0;press()
 badCurbs=100;press();go(100);assert(not inspect() and not destination and not requested and fareCount==faresBefore+1);badCurbs=0
-gen+=1;stored="10,3,0,0";press();go(4);pos=destination;go(6);roadsideBlocked=true;boarded=true;go(2)
+gen+=1;stored="10,3,0,0";press();go(4);pos=destination;roadsideBlocked=true;go(6);boarded=true;go(2)
 local prior=leave;noSeat=true;go(15);assert(inspect().phase=="routing" and leave==prior);noSeat=false;realSeat=2;go(1);assert(inspect().seat==2)
 boarded=false;go(6);boarded=true;roadsideBlocked=false;go(5);assert(destination and inspect().phase=="ride" and leave==prior and stored=="10,3,0,0")
 noSeat=true;go(16);assert(inspect().phase=="ride" and leave==prior);noSeat=false;press();boarded=false;realSeat=1
-press();go(4);pos=destination;go(6);roadsideBlocked=true;boarded=true;go(2);boarded=false;local before=enter;go(14);assert(enter==before+1 and inspect().phase=="board");realSeat=2;boarded=true;roadsideBlocked=false;go(3);assert(destination and inspect().phase=="ride");boarded=false;go(14);assert(inspect().phase=="dispatch" and stored=="10,3,0,0");press()
+press();go(4);pos=destination;roadsideBlocked=true;go(6);boarded=true;go(2);boarded=false;local before=enter;go(14);assert(enter==before+1 and inspect().phase=="board");realSeat=2;boarded=true;roadsideBlocked=false;go(3);assert(destination and inspect().phase=="ride");boarded=false;go(14);assert(inspect().phase=="dispatch" and stored=="10,3,0,0");press()
+gen+=1;stored="0,0,0,0";press();go(4);local pickup=destination;pos=pickup;go(6)
+assert(inspect().phase=="board" and destination==pickup and inspect().dropPlan and inspect().stage==0)
+stepMs=33;boarded=true;go(3);assert(destination==pickup);go(1);assert(inspect().phase=="ride" and destination~=pickup and destination and inspect().time==0)
+print("Preplanned waypoint: pickup preserved until confirmation, ride GPS at 132 ms")
+stepMs=200;press();boarded=false
 print("Seat flicker during routing and driving, alternate seat, true exit, one reboard and streak OK")
 print("Stability: alternate curbs, busy queue, seat retry, drift, wrong seat, late arrival, bounded failures OK")
 print("Friend pickup, two exits, cleanup, grocery fallback, reroute, early/late bonus, paid round trip OK")

@@ -1132,9 +1132,18 @@ local function dropoff(at,t,scale,home)
   end
  end
 end
-local function routing(t)
+local function startPlan(t)
  t.radius=chooseLeg(t);t.direction=if t.bearing then math.random(60,145)*math.pi/180*(math.random(2)==1 and 1 or -1) else math.random()*math.pi*2
- gps(nil);t.phase="routing";t.time=0;t.max=15;t.poll=0;t.routeTries=0;t.dropPlan=nil
+ t.routeTries=0;t.dropPlan=nil;t.planPoll=0
+end
+local function probePlan(t,at)
+ t.routeTries+=1
+ local dest,road,lateral,heading,walk=dropoff(at,t,math.max(.06,.68^math.floor((t.routeTries-1)/3)),t.kind==5 and t.stage==1)
+ if dest then t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading,walk=walk,origin=at,stamp=t.time} end
+end
+local function routing(t)
+ if t.phase~="board" or (t.dropPlan and (distance(t.carPos,t.dropPlan.origin)>10 or t.time-t.dropPlan.stamp>8)) then startPlan(t) end
+ gps(nil);t.phase="routing";t.time=0;t.max=15;t.poll=0
 end
 -- Prepare the extra passenger before advertising their location.
 local function prepareFriend(t)
@@ -1166,19 +1175,18 @@ local function prepareFriend(t)
 end
 local function depart(t,at)
  if t.time<t.poll then return end
- t.poll=t.time+0.65
+ t.poll=t.time+.12
  if not t.dropPlan then
-  t.routeTries+=1
-  local dest,road,lateral,heading,walk=dropoff(at,t,math.max(.06,.68^math.floor((t.routeTries-1)/3)),t.kind==5 and t.stage==1)
-  if not dest then
-   if t.routeTries==1 then brief(t,tr("search_dropoff")) end
+  probePlan(t,at)
+  if not t.dropPlan then
+   if t.time==0 then brief(t,tr("search_dropoff")) end
+   t.poll=t.time+(if t.time<2 then .08 elseif t.time<5 then .2 else .5)
    return
   end
-  t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading,walk=walk}
  end
  if t.kind==1 and t.stage==0 and not t.friend then
   local ready=if t.time>=10 then false else prepareFriend(t)
-  if ready==nil then t.poll=t.time+0.2;return end
+  if ready==nil then t.poll=t.time+.08;return end
   if not ready then clearFriend(t);t.kind=2;vise.log("[taxi] Friend unavailable: grocery pickup instead") end
  end
  local dest=t.dropPlan.at
@@ -1188,6 +1196,7 @@ local function depart(t,at)
   return
  end
  if not gps(dest) then return end
+ vise.log(string.format("[taxi] GPS routing %.3f s after confirmation, probes=%d",t.time,t.routeTries))
  t.curbGrace=false;t.stage+=1;t.target=dest;t.previous=at;t.time=0;t.hold=0;t.lastSample=nil;t.grace=1.5;t.routeWarned=false
  t.rawDistance+=distance(at,dest)
  t.max=limit(t,at,dest);remember(t,at,dest)
@@ -1240,7 +1249,7 @@ local function checkPassengers(t,at,k,dt)
   if spot and not t.reboarded and t.stage==0 and t.phase=="routing" and not t.friendRequest and not t.friend and not valid(vehicle(t.rider)) and k<1 and distance(at,spot)<15 and distance(at,t.pick)<16 then
    local free=findSeat(t,t.seat) or findSeat(t)
    if free~=nil then
-    t.seat=free;t.seatRetry=true;t.reboarded=true;t.seatGap=0;t.seatedFor=0;t.phase="board";t.time=0;t.max=21;t.drift=0
+    t.seat=free;t.seatRetry=true;t.reboarded=true;t.seatGap=0;t.seatedFor=0;startPlan(t);t.phase="board";t.time=0;t.max=21;t.drift=0
     n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,free,1,0)
     hint(tr("boarding"));return false
    end
@@ -1369,10 +1378,14 @@ local function tick(dt)
  end
  if t.phase=="board" then
   if not alive(t.rider) then vise.log("[taxi] rider unavailable during boarding");pickupFailure(t,tr("npc_gone"));return end
+  -- Only cache geometry here. Keep pickup GPS, passenger tasks and fare time intact.
+  if not t.dropPlan and t.routeTries<18 and t.time>=t.planPoll and k<1 then
+   t.planPoll=t.time+.12;probePlan(t,at)
+  end
   local actual=riderSeat(t)
   if actual~=nil and vehicle(t.rider)==v then
    t.seatedFor+=dt
-   if t.seatedFor<.35 then return end
+   if t.seatedFor<.12 then return end
    t.seat=actual;t.pickupFailures=0
    if not t.reboarded then speak(t,"arrival",true) end
    t.health=n("VEHICLE::GET_VEHICLE_BODY_HEALTH","h->f32",v)
@@ -1388,7 +1401,7 @@ local function tick(dt)
   if not t.seatRetry and t.time>=18.5 and k<1 and gap<=16 and not valid(vehicle(t.rider)) then
    local free=findSeat(t,t.seat) or findSeat(t)
    if free~=nil then
-    t.seatRetry=true;t.seat=free;t.time=0;t.max=21
+    startPlan(t);t.seatRetry=true;t.seat=free;t.time=0;t.max=21
     vise.log("[taxi] retry boarding, seat="..free)
     n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,free,1,0)
    end
@@ -1450,7 +1463,7 @@ local function tick(dt)
   if t.hold<0.7 then return end
   t.seat=findSeat(t)
   if t.seat==nil then retry(t,tr("seat_busy"),false);return end
-  t.phase="board";t.time=0;t.max=22
+  startPlan(t);t.phase="board";t.time=0;t.max=22
   n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,t.seat,1,0)
   brief(t,tr("boarding"))
  elseif t.phase=="routing" then
@@ -1691,4 +1704,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] Routes v1.5.0 / T")
+vise.log("[taxi-leonida-service] Routes v1.5.0 / Fast GPS / T")
