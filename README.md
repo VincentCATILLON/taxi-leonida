@@ -1,5 +1,7 @@
 # Taxi Leonida
 
+![Taxi Leonida — a passenger steps out of an orange taxi](media/portwatch/banner.png)
+
 A story-mode taxi career for GTA VI, built with [VISE](https://github.com/letilav0/VISE). Pick up NPC passengers, drive them to curbside stops, earn in-game cash, and unlock harder fares as you build a streak.
 
 Project website: [www.v3ry3d.com](https://www.v3ry3d.com).
@@ -40,4 +42,8 @@ python tests/check.py /path/to/VISE
 
 This runs VISE's strict validator, compiles both scripts and executes mock gameplay scenarios. It does not launch GTA VI or verify rendering or NPC behavior on a live runner.
 
-MIT-licensed. Thanks to the [VISE project](https://github.com/letilav0/VISE) for the SDK and native documentation. This project is unofficial and includes no game files or VISE binaries.
+## License
+
+The mod's source code is licensed under the [MIT License](LICENSE).
+
+Thanks to the [VISE project](https://github.com/letilav0/VISE) for the SDK and native documentation. This project is unofficial and includes no game files or VISE binaries.
