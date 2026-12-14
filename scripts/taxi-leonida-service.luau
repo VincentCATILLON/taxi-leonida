@@ -1044,6 +1044,7 @@ local function nextContract(t,origin)
  local a,heading=point(origin,t.level.pickup,t.previous,PICKUP_MIN_DISTANCE)
  if not a then return false end
  t.pick,t.heading,t.target=a,heading,nil
+ t.siteTries=0;t.poll=0;t.drift=0;t.queueRetries=0;t.seatRetry=false;t.curbGrace=false
  t.phase="prepare";t.time=0;t.hold=0;t.waitBonus=0;t.stage=0;t.comfort=100;t.rawDistance=0;t.seat=nil;t.lost=0;t.sample=0
  t.max=12; t.lastSample=nil; t.grace=0
  brief(t,tr("looking"))
@@ -1071,10 +1072,10 @@ local function curb(t)
   end
  end
 end
-local function findSeat(t)
+local function findSeat(t,avoid)
  local count=n("VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS","u64->i32",t.model)
  if type(count)~="number" or count<2 then return nil end
- for _,i in ipairs({1,2,0}) do if i<count-1 and not valid(seat(t.v,i)) then return i end end
+ for _,i in ipairs({1,2,0}) do if i~=avoid and i<count-1 and not valid(seat(t.v,i)) then return i end end
 end
 local edgeBuf,edgeHeading=buffer.create(16),buffer.create(16)
 local function dropoff(at,t,scale,home)
@@ -1157,7 +1158,7 @@ local function depart(t,at)
   return
  end
  if not gps(dest) then return end
- t.stage+=1;t.target=dest;t.previous=at;t.time=0;t.hold=0;t.lastSample=nil;t.grace=1.5;t.routeWarned=false
+ t.curbGrace=false;t.stage+=1;t.target=dest;t.previous=at;t.time=0;t.hold=0;t.lastSample=nil;t.grace=1.5;t.routeWarned=false
  t.rawDistance+=distance(at,dest)
  t.max=math.max(32,distance(at,dest)/t.level.pace+t.level.grace)
  t.phase="ride"
@@ -1172,6 +1173,25 @@ local function pickupFailure(t,text)
  t.pickupFailures=(t.pickupFailures or 0)+1
  if t.pickupFailures>=2 then endShift(text.." "..tr("tech_stop"))
  else retry(t,text,false) end
+end
+-- Reject a site, not the shift: at most one new road per poll. No accepted spawn is resubmitted.
+local function relocate(t,at,why)
+ if t.modelRequested then
+  optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false
+ end
+ t.siteTries+=1
+ vise.log(string.format("[taxi] pickup site %d/6: %s",t.siteTries,why))
+ if t.siteTries>=6 then pickupFailure(t,tr(why));return end
+ t.phase="prepare";t.time=0;t.max=12;t.poll=.45;t.queueRetries=0
+ local nextPos,h=point(at,t.level.pickup,t.pick,PICKUP_MIN_DISTANCE)
+ if nextPos then t.pick,t.heading=nextPos,h end
+end
+local function riderSeat(t)
+ if seat(t.v,t.seat)==t.rider then return t.seat end
+ if vehicle(t.rider)==t.v then
+  for _,i in ipairs({1,2,0}) do if seat(t.v,i)==t.rider then return i end end
+ end
+ return nil
 end
 local function pay(t)
  -- Never retry a write with an uncertain result. On success, cash is booked before stats.
@@ -1283,17 +1303,47 @@ local function tick(dt)
   if t.phase~="errand" and t.time>t.max then retry(t,tr("board_failed"),false);return end
   layover(t,at,k,dt);return
  end
+ if t.phase=="board" then
+  if not alive(t.rider) then vise.log("[taxi] rider unavailable during boarding");pickupFailure(t,tr("npc_gone"));return end
+  local actual=riderSeat(t)
+  if actual~=nil then
+   t.seat=actual;t.pickupFailures=0
+   speak(t,"arrival",true)
+   t.health=n("VEHICLE::GET_VEHICLE_BODY_HEALTH","h->f32",v)
+   routing(t);depart(t,at);return
+  end
+  local gap=distance(at,t.pick)
+  t.drift=if k>2.5 or gap>19 then t.drift+dt else 0
+  if t.drift>=1.5 or gap>27 then
+   vise.log(string.format("[taxi] left pickup: %.1f m/s, %.1f m from marker",k,gap))
+   retry(t,tr("board_failed"),true);return
+  end
+  if not t.seatRetry and t.time>=18.5 and k<1 and gap<=16 and not valid(vehicle(t.rider)) then
+   local free=findSeat(t,t.seat) or findSeat(t)
+   if free~=nil then
+    t.seatRetry=true;t.seat=free;t.time=0;t.max=21
+    vise.log("[taxi] retry boarding, seat="..free)
+    n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,free,1,0)
+   end
+  end
+  if t.time>t.max then vise.log("[taxi] boarding timed out, seat="..t.seat);pickupFailure(t,tr("seat_missing")) end
+  return
+ end
+ if t.time>t.max and t.phase=="ride" and not t.curbGrace and k<1 and distance(at,t.target)<=5 then
+  t.curbGrace=true;t.max+=2
+ end
  if t.time>t.max then
+  vise.log("[taxi] timeout: "..t.phase)
   if t.phase=="model" then pickupFailure(t,tr("model_failed"))
   elseif t.phase=="spawn" then pickupFailure(t,tr("spawn_missing"))
-  elseif t.phase=="board" then pickupFailure(t,tr("seat_missing"))
   elseif t.phase=="routing" then retry(t,if t.routeWarned then tr("route_blocked") else tr("no_curb"),false)
   else retry(t,tr("timeout"),true) end
   return
  end
  if t.phase=="prepare" then
+  if t.time<t.poll then return end
   local spawn,head=curb(t)
-  if not spawn then pickupFailure(t,tr("no_sidewalk"));return end
+  if not spawn then relocate(t,at,"no_sidewalk");return end
   local client=CLIENTS[math.random(#CLIENTS)]
   local group=if client:sub(1,4)=="a_f_" then "f" else "m"
   t.speaker=cast[group][rotate(group,#cast[group])]
@@ -1306,10 +1356,11 @@ local function tick(dt)
  elseif t.phase=="model" then
   if t.time<t.poll then return end;t.poll=t.time+0.2
   if not n("STREAMING::HAS_MODEL_LOADED","u64->b",t.riderHash) then return end
-  if distance(at,t.pick)<PICKUP_MIN_DISTANCE then pickupFailure(t,tr("too_close"));return end
+  if distance(at,t.pick)<PICKUP_MIN_DISTANCE then relocate(t,at,"too_close");return end
   local spawn=t.spawn
-  if closest(spawn,8) then pickupFailure(t,tr("pickup_occupied"));return end
+  if closest(spawn,8) then relocate(t,at,"pickup_occupied");return end
   local ok,accepted=optional("VISE::_CREATE_PED","u64,v3,f32->i32",t.riderHash,spawn.x,spawn.y,spawn.z,t.spawnHead)
+  if ok and accepted==0 and t.queueRetries<5 then t.queueRetries+=1;t.poll=t.time+.5;return end
   if not ok or accepted~=1 then pickupFailure(t,tr("create_refused"));return end
   t.phase="spawn";t.time=0;t.max=14;t.poll=0
   vise.log("[taxi-leonida-service] Création client acceptée : "..t.riderHash)
@@ -1331,18 +1382,10 @@ local function tick(dt)
   t.hold=if distance(at,t.pick)<=12 and k<1 then t.hold+dt else 0
   if t.hold<0.7 then return end
   t.seat=findSeat(t)
-  if t.seat==nil then retry(t,tr("seat_busy"),true);return end
+  if t.seat==nil then retry(t,tr("seat_busy"),false);return end
   t.phase="board";t.time=0;t.max=22
   n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,t.seat,1,0)
   brief(t,tr("boarding"))
- elseif t.phase=="board" then
-  if not alive(t.rider) or k>2.5 or distance(at,t.pick)>19 then retry(t,tr("board_failed"),true);return end
-  if seat(v,t.seat)==t.rider then
-   t.pickupFailures=0
-   speak(t,"arrival",true)
-   t.health=n("VEHICLE::GET_VEHICLE_BODY_HEALTH","h->f32",v)
-   routing(t);depart(t,at)
-  end
  elseif t.phase=="routing" then
   if not alive(t.rider) or seat(v,t.seat)~=t.rider then retry(t,tr("lost_before"),true);return end
   depart(t,at)
@@ -1580,4 +1623,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] Scenarios v1.4.0 / wallet fix / T")
+vise.log("[taxi-leonida-service] Stability v1.4.1 / T")

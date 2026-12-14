@@ -7,6 +7,7 @@ local p,v,r,z=string.rep("P",16),string.rep("V",16),string.rep("R",16),string.re
 local pos=vector.create(0,0,10)
 local destination=nil
 local roadsideBlocked=false
+local badCurbs,busyQueue,realSeat=0,0,1
 local missing=nil
 local dedicatedCalls=0
 local rig="0xBF0A70C52349C98F"
@@ -37,13 +38,14 @@ function vise.native.call(name,s,a,b,c,d,e,f,g,h,i)
  if name=="ENTITY::GET_ENTITY_COORDS" then return pos.x,pos.y,pos.z end
  if name=="PLAYER::GET_PLAYER_WANTED_LEVEL" then return wanted end
  if name=="0xE5D157829F6B52FE" then return (a==p or (a==buddy and friendIn) or (a==r and boarded)) and v or z end
- if name=="0x8F49AC9944BF22DD" then assert(a==v); return b==-1 and p or (b==2 and friendIn and buddy) or (b==1 and boarded and r or z) end
+ if name=="0x8F49AC9944BF22DD" then assert(a==v); return b==-1 and p or (b==2 and friendIn and buddy) or (b==realSeat and boarded and r or z) end
  if name=="ENTITY::GET_ENTITY_MODEL" then return a==v and rig or modHash end
  if name=="VEHICLE::_GET_LIGHTS_STATE" then return true end
  if name=="VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS" then return 4 end
  if name=="ENTITY::GET_ENTITY_SPEED" then return mph end
  if name=="ENTITY::GET_ENTITY_VELOCITY" then assert(b==-1);return mph,0,0 end
  if name=="VEHICLE::GET_VEHICLE_BODY_HEALTH" then return health end
+ if name=="PATH::GET_SAFE_COORD_FOR_PED" and badCurbs>0 then badCurbs-=1;return false end
  if name=="PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING" or name=="PATH::GET_SAFE_COORD_FOR_PED" then assert(typeof(d)=="buffer" or typeof(e)=="buffer"); write3(name=="PATH::GET_SAFE_COORD_FOR_PED" and e or d,a,b,c); return true end
  if name=="PATH::_GET_POSITION_BY_SIDE_OF_ROAD_USING_HEADING" then assert(s=="v3,f32,buf,buf->b");if roadsideBlocked then return false end;write3(e,a+4,b,c);return true end
  if name=="VISE::_START_GPS_ROUTE" or name=="PATH::_STOP_ROUTE_IN_GPS_SLOT" then dedicatedCalls+=1;error("must not touch dedicated GPS on this runner") end
@@ -57,12 +59,13 @@ function vise.native.call(name,s,a,b,c,d,e,f,g,h,i)
  if name=="STREAMING::REQUEST_MODEL" then assert(a==string.upper(modHash) and not requested);requested=true;return end
  if name=="STREAMING::HAS_MODEL_LOADED" then assert(requested);return modelReady end
  if name=="STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED" then assert(requested);requested=false;releases+=1;return end
+ if name=="VISE::_CREATE_PED" and busyQueue>0 then busyQueue-=1;return 0 end
  if name=="VISE::_CREATE_PED" then assert(requested and modelReady and string.upper(a)==string.upper(modHash));creates+=1;if boarded then friendLive=not friendMissing;return 1 end;spawned=not missingSpawn;shown=false;return 1 end
  if name=="ENTITY::SET_ENTITY_VISIBLE" then assert((a==r or a==buddy) and b==true);shown=true;return end
  if name=="ENTITY::SET_ENTITY_ALPHA" then assert((a==r or a==buddy) and b==255);return end
  if name=="ENTITY::SET_ENTITY_AS_MISSION_ENTITY" then assert((a==r or a==buddy) and b==true and c==true and shown);pins+=1;return end
  if name=="ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED" then if buffer.tostring(a)==buddy then friendLive=false;return end;assert(buffer.tostring(a)==r);unpins+=1;spawned=false;return end
- if name=="TASK::TASK_ENTER_VEHICLE" then if a==buddy then assert(d==2);friendEnter+=1;return end;assert(a==r and b==v and c==18000 and d==1 and shown);enter+=1;return end
+ if name=="TASK::TASK_ENTER_VEHICLE" then if a==buddy then assert(d==2);friendEnter+=1;return end;assert(a==r and b==v and c==18000 and (d==1 or d==2) and shown);enter+=1;return end
  if name=="TASK::TASK_STAND_STILL" then assert((a==r or a==buddy) and b>=6000 and shown);waiting+=1;return end
  if name=="TASK::TASK_LEAVE_VEHICLE" then if a==buddy then friendLeave+=1;return end;assert(a==r and b==v and d==z);leave+=1;return end
  if name=="VISE::_ADD_CASH" then
@@ -215,6 +218,18 @@ newTrip(12,4);stopOver(48);assert(inspect().deadline>0);pos=destination;go(7);as
 newTrip(2,4);go(inspect().deadline*5+1);assert(inspect().phase=="ride" and inspect().extra==0);complete();assert(inspect()==nil)
 friendMissing=true;newTrip(9,2);assert(not requested and not friendLive);press();boarded=false;friendMissing=false
 newTrip(14,1);press();boarded=false;assert(not friendLive and not requested and not destination)
+local faresBefore=fareCount
+gen+=1;stored="0,4,0,0";badCurbs=4;busyQueue=2;local c=creates;press();go(20)
+assert(destination and creates==c+1 and busyQueue==0 and logged("pickup site 2/6"))
+pos=destination;go(6);local count=enter;mph=3;go(3);mph=0;go(94)
+assert(enter==count+1 and inspect().seat==2 and stored=="0,4,0,0")
+realSeat=2;boarded=true;mph=4;go(1);mph=0;assert(inspect().phase=="ride")
+inspect().time=inspect().max-.1;pos=destination;go(7);assert(inspect().phase=="exit");boarded=false;go(2);assert(fareCount==faresBefore+1);press()
+realSeat=1;gen+=1;stored="0,4,0,0";press();go(4);pos=destination;go(6);realSeat=0;boarded=true;go(1);assert(inspect().phase=="ride" and inspect().seat==0);press();boarded=false;realSeat=1
+press();go(4);pos=destination;go(6);count=enter;go(205);assert(enter==count+1 and inspect().phase=="dispatch" and stored=="0,4,0,0");press()
+press();go(4);pos=destination;go(6);mph=4;go(9);assert(inspect().phase=="dispatch" and logged("left pickup"));mph=0;press()
+badCurbs=100;press();go(100);assert(not inspect() and not destination and not requested and fareCount==faresBefore+1);badCurbs=0
+print("Stability: alternate curbs, busy queue, seat retry, drift, wrong seat, late arrival, bounded failures OK")
 print("Friend pickup, two exits, cleanup, grocery fallback, reroute, early/late bonus, paid round trip OK")
 print("Paused dispatch/ride/stop, both errands, reboarding, bonus and single payout OK")
 for _,m in ipairs(logs) do assert(not string.find(m,"Service interrompu",1,true),m) end
