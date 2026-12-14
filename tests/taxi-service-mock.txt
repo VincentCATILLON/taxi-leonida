@@ -79,8 +79,31 @@ function audio.play_at(path,x,y,z,options)
 end
 function audio.playing(id) return playing==id end
 function audio.stop(id) assert(playing==id);playing=nil end
+local hud,frame,record=nil,{},false
+local width,height=1920,1080
+local function draw(kind,...)
+ if record then print(kind,...) end
+end
+vise.ui={on_hud=function(cb) hud=cb end,viewport_size=function() return width,height end,
+ measure_text=function(s) return utf8.len(s)*9,18 end,
+ draw_text=function(x,y,str,r,g,b,a) table.insert(frame,str);draw("TEXT",x,y,str,r,g,b,a) end,
+ draw_rect=function(...) draw("BOX",...) end}
 local function load_mod()
 -- MOD HERE
+ local ride={phase="ride",time=33,max=100,lost=0,level=modes[4],rank=4,stage=1,comfort=94,carPos=vector.create(0,0,0),target=vector.create(23,0,0)}
+ session=ride;activeLocale="fr";profile.streak=3
+ assert(select(2,state(ride))=="01:07")
+ for _,screen in ipairs({{1280,720},{1920,1080},{2560,1440}}) do
+  width,height=screen[1],screen[2];frame={};hudAge=5;hud();assert(hudAge==0 and table.concat(frame):find("23 m"))
+ end
+ width,height=1920,1080;hud();assert(hudAge==0)
+ ride.time=91.2;assert(select(2,state(ride))=="00:09")
+ ride.phase="routing";assert(select(2,state(ride))=="--:--")
+ hud();hint("Café : côté trottoir");hint("Nouvelle course");updateDisplay(.1);assert(objId==0)
+ frame={};hud();assert(table.concat(frame):find("Nouvelle course") and not table.concat(frame):find("Café"))
+ hudAge=3;updateDisplay(.1);assert(objId~=0);hud();updateDisplay(.1);assert(objId==0)
+ session=nil;profile.streak=0;flashTime=0;hudAge=10;activeLocale=nil
+
  local example={speaker="guy"}
  speak(example,"bye",true);assert(#played==0)
  vise.audio={play_at=function() return nil end};speak(example,"chat",false);assert(not voiceId)

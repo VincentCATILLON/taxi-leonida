@@ -844,14 +844,19 @@ local function vehicle(p) return n("0xE5D157829F6B52FE","h,b->h",p,false) end
 local function seat(v,i) return n("0x8F49AC9944BF22DD","h,i32->h",v,i) end
 local function speed(h) return math.max(0,n("ENTITY::GET_ENTITY_SPEED","h->f32",h) or 0) end
 local function wanted(p) return n("PLAYER::GET_PLAYER_WANTED_LEVEL","h->i32",p) end
+local hudAge,flash,flashTime,lastDisplay,lastNotice=10,nil,0,nil,nil
 local function hint(text)
  vise.log("[taxi-leonida-service] "..text)
- if vise.gameui and vise.gameui.notice then pcall(vise.gameui.notice,"tip","Taxi Leonida",text,nil,5) end
+ flash=text;flashTime=4;lastNotice=nil
 end
 local objId,ownWaypoint=0,nil
 local function objective(text)
  if objId~=0 then optional("VISE::_CLEAR_OBJECTIVE","u32->b",objId); objId=0 end
  if not text then return end
+ if #text>255 then
+  local j=251;while j>1 and text:byte(j)>=128 and text:byte(j)<192 do j-=1 end
+  text=text:sub(1,j-1).."..."
+ end
  local b=buffer.create(#text+1); buffer.writestring(b,0,text)
  local ok,id=optional("VISE::_SHOW_OBJECTIVE","buf,i32->u32",b,0)
  if ok and type(id)=="number" then objId=id end
@@ -883,7 +888,7 @@ local function gps(at)
 end
 local generation,profile=nil,{done=0,streak=0,earned=0,best=0}
 local session=nil
-local caption=nil
+
 local function save()
  if generation and vise.gameui and vise.gameui.save_set then
   local p=profile
@@ -951,7 +956,7 @@ local function speak(t,event,urgent)
 end
 local function endShift(text)
  silence()
- local t=session; session=nil; caption=nil
+ local t=session; session=nil;flashTime=0;lastDisplay=nil
  gps(nil); objective(nil); clearRider(t)
  if text then hint(text) end
 end
@@ -986,7 +991,7 @@ local function point(origin,wantedDistance,previous,minDistance)
  end
 end
 local function brief(t,text)
- hint(text); objective(text)
+ flashTime=0;vise.log("[taxi-leonida-service] "..text)
 end
 local function nextContract(t,origin)
  local rank=1
@@ -1006,7 +1011,7 @@ local function nextContract(t,origin)
  return true
 end
 local function retry(t,text,failed)
- clearRider(t); gps(nil); objective(nil); caption=nil
+ clearRider(t); gps(nil); objective(nil)
  if failed and profile.streak>0 then profile.streak=0; save() end
  t.phase="dispatch";t.time=0;t.max=failed and 7 or 5
  hint(text.." "..tr("new_fare"))
@@ -1149,7 +1154,7 @@ local function tick(dt)
  end
  t.lost=0
  if wanted(p)>0 then endShift(tr("police_lost")); if profile.streak>0 then profile.streak=0;save() end; return end
- local v=t.v; local k=speed(v); at=pos(v) or at
+ local v=t.v; local k=speed(v); at=pos(v) or at;t.carPos=at
  t.time+=dt
  if t.phase=="dispatch" then
   if t.time>=t.max then t.paid=false;if not nextContract(t,at) then endShift(tr("no_route")) end end; return
@@ -1162,9 +1167,6 @@ local function tick(dt)
   else retry(t,tr("timeout"),true) end
   return
  end
- local target=t.target or t.pick
- caption=if t.phase=="prepare" or t.phase=="model" or t.phase=="spawn" then tr("hud_search",KEY)
-  else tr("hud_trip",tr(t.level.name),distance(at,target),t.max-t.time,t.comfort,KEY)
  if t.phase=="prepare" then
   local spawn,head=curb(t)
   if not spawn then pickupFailure(t,tr("no_sidewalk"));return end
@@ -1258,15 +1260,142 @@ local function tick(dt)
   if seat(v,t.seat)~=t.rider and vehicle(t.rider)~=v then pay(t) end
  end
 end
+-- Draw only from tick state. No engine calls on the render thread.
+local labels={
+ en={"Finding a passenger","Pick up passenger","Stay stopped","Finding a stop","Pull over at the curb","Let passenger out","Next fare","Comfort","Streak","Return to taxi","End"},
+ fr={"Recherche client","Rejoins le client","Reste à l’arrêt","Recherche d’un arrêt","Gare-toi côté trottoir","Laisse descendre","Prochaine course","Confort","Série","Retourne au taxi","Fin"},
+ de={"Fahrgast gesucht","Fahrgast abholen","Stehen bleiben","Haltepunkt gesucht","Am Straßenrand halten","Aussteigen lassen","Nächste Fahrt","Komfort","Serie","Zurück zum Taxi","Ende"},
+ it={"Ricerca cliente","Raggiungi il cliente","Resta fermo","Ricerca fermata","Accosta","Lascia scendere","Prossima corsa","Comfort","Serie","Torna al taxi","Fine"},
+ ["es-ES"]={"Buscando cliente","Recoge al pasajero","No te muevas","Buscando parada","Para junto al bordillo","Deja que baje","Siguiente viaje","Comodidad","Racha","Vuelve al taxi","Fin"},
+ ["es-MX"]={"Buscando cliente","Recoge al pasajero","No te muevas","Buscando parada","Oríllate a la banqueta","Deja que baje","Próximo viaje","Comodidad","Racha","Vuelve al taxi","Fin"},
+ ["pt-BR"]={"Buscando cliente","Busque o passageiro","Fique parado","Buscando parada","Encoste na calçada","Deixe desembarcar","Próxima corrida","Conforto","Sequência","Volte ao táxi","Fim"},
+ pl={"Szukanie pasażera","Odbierz pasażera","Nie ruszaj","Szukanie postoju","Zjedź na pobocze","Pozwól wysiąść","Następny kurs","Komfort","Seria","Wróć do taksówki","Koniec"},
+ ru={"Поиск пассажира","Заберите пассажира","Не трогайтесь","Поиск остановки","К обочине","Дайте выйти","Новая поездка","Комфорт","Серия","Вернитесь в такси","Стоп"},
+ ja={"乗客を検索中","乗客を迎えに行く","停車して待つ","停車場所を検索中","路肩に停車","降車を待つ","次の乗客","快適度","連続成功","タクシーに戻る","終了"},
+ ko={"승객 검색 중","승객에게 이동","정차 유지","정차 지점 검색","길가에 정차","하차 대기","다음 운행","승차감","연속 성공","택시로 복귀","종료"},
+ ["zh-CN"]={"寻找乘客","接乘客","保持停车","寻找停车点","靠边停车","等待乘客下车","下一单","舒适度","连胜","返回出租车","结束"},
+ ["zh-TW"]={"尋找乘客","接乘客","保持停車","尋找停車點","靠邊停車","等待乘客下車","下一單","舒適度","連勝","返回計程車","結束"},
+}
+local phaseIndex={waiting=2,board=3,routing=4,ride=5,exit=6,dispatch=7}
+local function state(t)
+ local l=labels[activeLocale] or labels.en
+ local i=if t.lost>0 then 10 else phaseIndex[t.phase] or 1
+ local seconds=if i==10 then 5-t.lost elseif i==2 or i==5 or i==7 then t.max-t.time else nil
+ local left=seconds and math.max(0,math.ceil(seconds))
+ local clock=left and string.format("%02d:%02d",math.floor(left/60),left%60) or "--:--"
+ local dest=if i==2 then t.pick elseif i==5 then t.target else nil
+ local meters=dest and t.carPos and distance(t.carPos,dest)
+ local dist=if not meters then "" elseif meters>=1000 then string.format("%.1f km",meters/1000) else string.format("%.0f m",meters)
+ local stage=if i==5 then string.format("  %d/%d",t.stage,t.level.stops) else ""
+ local action=if i==5 and meters and meters>35 then "GPS" else l[i]
+ return action..stage,clock,dist,seconds,i,l
+end
+local ui=vise.ui
+local gold,white,mint,red,dim={1,.76,.22},{.98,.98,1},{.32,.91,.74},{1,.33,.29},{.72,.79,.87}
+local ink,rail={.035,.055,.095},{.18,.23,.30}
+local digits={['0']='abcdef',['1']='bc',['2']='abdeg',['3']='abcdg',['4']='bcfg',['5']='acdfg',['6']='acdefg',['7']='abc',['8']='abcdefg',['9']='abcdfg',['-']='g'}
+local segments={a={1,0,14,3},b={14,2,3,13},c={14,17,3,13},d={1,29,14,3},e={0,17,3,13},f={0,2,3,13},g={1,14.5,14,3}}
+local function drawPanel()
+ local w,h=ui.viewport_size()
+ if w<400 or h<300 then return end
+ local t=session
+ local note=flashTime>0 and flash or nil
+ if not t and not note then hudAge=0;return end
+ local _,fh=ui.measure_text("TAXI")
+ if not fh or fh<=0 then return end
+ local s=math.max(math.clamp(h/1000,.84,1.65),fh/19)
+ local width=math.min(w-32,math.max(315*s,fh*20))
+ local x,y=w-width-math.min(0.035*w,64),h*.065
+ local pad=15*s;local inner=width-2*pad
+ local function box(a,b,c,d,col,alpha,r)
+  if c>0 then ui.draw_rect(x+a,y+b,c,d,col[1],col[2],col[3],alpha or 1,r or 0) end
+ end
+ local function text(a,b,str,col,right)
+  local tw=ui.measure_text(str)
+  ui.draw_text(x+a-(right and tw or 0),y+b,str,col[1],col[2],col[3],1)
+ end
+ local function wrap(str)
+  local rows={};local line=""
+  for ch in str:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+   if ui.measure_text(line..ch)>inner then
+    local prefix,tail=line:match("^(.+) (.-)$")
+    if not prefix or #prefix<#line*.55 then prefix,tail=line,"" end
+    table.insert(rows,prefix);line=tail
+   end
+   if line~="" or ch~=" " then line..=ch end
+  end
+  table.insert(rows,line);return rows
+ end
+ local rows=note and wrap(note) or {}
+ local base=if t then 155*s else 0
+ local total=base+(note and (#rows*(fh+3)+pad*1.7) or 0)
+ box(0,0,width,total,ink,.92,9*s);box(0,0,4*s,total,gold,1,2*s)
+ if t then
+  local action,clock,dist,sec,index,l=state(t)
+  local tint=if index==7 then mint elseif sec and sec<=10 then red elseif sec and sec<=20 then gold else white
+  local title="TAXI  /  "..tr(t.level.name).."  "..t.rank.."/5"
+  if ui.measure_text(title)+ui.measure_text("["..KEY.."] "..l[11])+pad>inner then title="TAXI  /  "..t.rank.."/5" end
+  text(pad,10*s,title,gold)
+  text(width-pad,10*s,"["..KEY.."] "..l[11],dim,true)
+  local a=pad
+  for j=1,#clock do
+   local c=clock:sub(j,j)
+   if c==":" then
+    for _,v in ipairs({8,20}) do box(a+2*s,(42+v)*s,4*s,4*s,tint,1,s) end
+    a+=12*s
+   else
+    for key in digits[c]:gmatch(".") do
+     local g=segments[key];box(a+g[1]*s,(42+g[2])*s,g[3]*s,g[4]*s,tint,1,s)
+    end
+    a+=22*s
+   end
+  end
+  text(width-pad,49*s,dist,white,true)
+  box(pad,84*s,inner,4*s,rail);if sec then box(pad,84*s,inner*math.clamp(sec/(index==10 and 5 or t.max),0,1),4*s,tint) end
+  text(pad,96*s,action,white)
+  local comfort=math.clamp(t.comfort,0,100)
+  local quality=if comfort<=t.level.minimum+10 then red elseif comfort<85 then gold else mint
+  text(pad,124*s,string.format("%s  %.0f%%",l[8],comfort),quality)
+  text(width-pad,124*s,l[9].."  "..profile.streak,dim,true)
+ end
+ if note then
+  if t then box(pad,base,inner,1,rail) end
+  for j,str in ipairs(rows) do text(pad,base+pad*.8+(j-1)*(fh+3),str,white) end
+ end
+ hudAge=0
+end
+if ui and ui.on_hud and ui.draw_rect and ui.draw_text and ui.measure_text and ui.viewport_size then
+ ui.on_hud(function()
+  local ok=pcall(drawPanel)
+  if not ok then hudAge=10 end
+ end)
+end
+local function updateDisplay(dt)
+ hudAge+=dt;flashTime=math.max(0,flashTime-dt)
+ if hudAge<1 then
+  if objId~=0 then objective(nil) end
+  lastDisplay=nil;return
+ end
+ local text=if flashTime>0 then flash else nil
+ if session then
+  local action,clock,dist,_,_,l=state(session)
+  text=clock.."  |  "..action.."  "..dist.."  |  "..l[8]..string.format(" %.0f%%",session.comfort)
+  if flashTime>0 then text..="\n"..flash end
+ end
+ if text~=lastDisplay then
+  lastDisplay=text;objective(text)
+  if text and objId==0 and flashTime>0 and flash~=lastNotice and vise.gameui and vise.gameui.notice then
+   lastNotice=flash;pcall(vise.gameui.notice,"tip","Taxi Leonida",flash,nil,2)
+  end
+ end
+end
 local errors=0
 vise.on_tick(function(dt)
  if errors>=3 then return end
  refreshLanguage(math.clamp(tonumber(dt) or 0,0,0.2))
  local ok,err=pcall(tick,math.clamp(tonumber(dt) or 0,0,0.2))
  if not ok then errors+=1;pcall(endShift);hint(tr("error").." "..tostring(err)) end
+ updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
-if vise.ui and vise.ui.on_hud and vise.ui.draw_text then
- vise.ui.on_hud(function() if caption then vise.ui.draw_text(28,92,caption,1,0.92,0.53,1) end end)
-end
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] Prêt : "..KEY.." au volant d’un taxi pour prendre ton service.")
+vise.log("[taxi-leonida-service] HUD v1.2.0 / T")
