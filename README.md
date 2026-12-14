@@ -15,12 +15,20 @@ portwatch-verify-qfqzg5b4azvp
 
 ## Install and play
 
-1. Download and extract [Taxi-Leonida-v1.4.1.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.4.1/Taxi-Leonida-v1.4.1.zip).
+1. Download and extract [Taxi-Leonida-v1.5.0.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.5.0/Taxi-Leonida-v1.5.0.zip).
 2. With the game closed, copy **both** `taxi-leonida-service.luau` and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods.
 3. In free roam, get into the driver's seat of an existing **Stanier G2** or **Sojourn** and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
 4. Follow the GPS to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
 
 The five tiers add longer routes, tighter timing and multi-stop fares. The service uses the game's standard waypoint and will not replace your own: clear a manual waypoint before starting. Drop-offs look for a usable roadside stop with pedestrian access; they do not target specific building entrances.
+
+## Route variety and passenger stability
+
+- Routes start near the current taxi position. Each tier rotates between four distance targets, with longer VIP trips targeting up to 5.5 km. The planner varies direction and avoids the last six destinations during its initial search.
+- Longer legs get extra time. Distances are straight-line targets, not guaranteed road mileage. If distant roads or pedestrian access are unavailable, the search falls back to closer stops.
+- Boarding now checks both the seat and vehicle. Brief detection gaps no longer immediately cancel a fare. The driver can wait for one automatic reboarding attempt near pickup, and technical passenger loss preserves the streak.
+
+Tested with simulated routes, seat changes and passenger loss. Full-map coverage and live behavior on long trips remain unverified.
 
 ## Pickup and boarding stability
 
@@ -51,7 +59,7 @@ Timers, fare logic and HUD messages stop when the game clock freezes. If the gam
 
 The top-right panel shows how much time you have left, the distance to the marker, your next task, passenger comfort and your streak. The countdown turns amber at 20 seconds and red at 10. Multi-stop fares show the current leg. When the panel is unavailable the service falls back to the objective display.
 
-![Night pickup with the new taxi HUD showing 01:02 left and 255 m to the passenger](https://raw.githubusercontent.com/v3ry/taxi-leonida/v1.4.1/media/portwatch/gallery-hud.jpg)
+![Night pickup with the new taxi HUD showing 01:02 left and 255 m to the passenger](https://raw.githubusercontent.com/v3ry/taxi-leonida/v1.5.0/media/portwatch/gallery-hud.jpg)
 
 ## US voice pack
 
@@ -69,7 +77,7 @@ If the runner doesn't expose the language or returns an unknown ID, the service 
 
 ## Experimental: TOTO spawner
 
-The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.4.1/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
+The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.5.0/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
 
 ## Uninstall
 

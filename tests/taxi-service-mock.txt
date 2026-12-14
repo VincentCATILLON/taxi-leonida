@@ -6,6 +6,7 @@ local languageId,languageBroken=1,false
 local p,v,r,z=string.rep("P",16),string.rep("V",16),string.rep("R",16),string.rep("\0",16)
 local pos=vector.create(0,0,10)
 local destination=nil
+local noSeat=false
 local roadsideBlocked=false
 local badCurbs,busyQueue,realSeat=0,0,1
 local missing=nil
@@ -38,7 +39,7 @@ function vise.native.call(name,s,a,b,c,d,e,f,g,h,i)
  if name=="ENTITY::GET_ENTITY_COORDS" then return pos.x,pos.y,pos.z end
  if name=="PLAYER::GET_PLAYER_WANTED_LEVEL" then return wanted end
  if name=="0xE5D157829F6B52FE" then return (a==p or (a==buddy and friendIn) or (a==r and boarded)) and v or z end
- if name=="0x8F49AC9944BF22DD" then assert(a==v); return b==-1 and p or (b==2 and friendIn and buddy) or (b==realSeat and boarded and r or z) end
+ if name=="0x8F49AC9944BF22DD" then assert(a==v); return b==-1 and p or (b==2 and friendIn and buddy) or (b==realSeat and not noSeat and boarded and r or z) end
  if name=="ENTITY::GET_ENTITY_MODEL" then return a==v and rig or modHash end
  if name=="VEHICLE::_GET_LIGHTS_STATE" then return true end
  if name=="VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS" then return 4 end
@@ -98,6 +99,17 @@ vise.ui={on_hud=function(cb) hud=cb end,viewport_size=function() return width,he
 local function load_mod()
 -- MOD HERE
  inspect=function() return session end
+ local test={rank=4,level=modes[4],stage=0,kind=2,band=0,routeTries=1,direction=1}
+ local anchor=xyz(3300,-2600,8)
+ local shortest,longest=1e9,0
+ for j=1,40 do
+  test.radius=chooseLeg(test)
+  local target=dropoff(anchor,test,1,false);assert(target and not recent(test,target));local d=distance(anchor,target)
+  shortest=math.min(shortest,d);longest=math.max(longest,d)
+  test.stage+=1;test.max=limit(test,anchor,target);remember(test,anchor,target);assert(#test.recent<=6);anchor=target
+ end
+ assert(shortest<600 and longest>2500)
+ print(string.format("40 simulated tier-4 legs: %.0f to %.0f m",shortest,longest))
  local ride={phase="ride",time=33,max=100,lost=0,level=modes[4],rank=4,stage=1,comfort=94,carPos=vector.create(0,0,0),target=vector.create(23,0,0)}
  session=ride;activeLocale="fr";profile.streak=3
  assert(select(2,state(ride))=="01:07")
@@ -223,12 +235,18 @@ gen+=1;stored="0,4,0,0";badCurbs=4;busyQueue=2;local c=creates;press();go(20)
 assert(destination and creates==c+1 and busyQueue==0 and logged("pickup site 2/6"))
 pos=destination;go(6);local count=enter;mph=3;go(3);mph=0;go(94)
 assert(enter==count+1 and inspect().seat==2 and stored=="0,4,0,0")
-realSeat=2;boarded=true;mph=4;go(1);mph=0;assert(inspect().phase=="ride")
+realSeat=2;boarded=true;mph=4;go(2);mph=0;assert(inspect().phase=="ride")
 inspect().time=inspect().max-.1;pos=destination;go(7);assert(inspect().phase=="exit");boarded=false;go(2);assert(fareCount==faresBefore+1);press()
-realSeat=1;gen+=1;stored="0,4,0,0";press();go(4);pos=destination;go(6);realSeat=0;boarded=true;go(1);assert(inspect().phase=="ride" and inspect().seat==0);press();boarded=false;realSeat=1
+realSeat=1;gen+=1;stored="0,4,0,0";press();go(4);pos=destination;go(6);realSeat=0;boarded=true;go(2);assert(inspect().phase=="ride" and inspect().seat==0);press();boarded=false;realSeat=1
 press();go(4);pos=destination;go(6);count=enter;go(205);assert(enter==count+1 and inspect().phase=="dispatch" and stored=="0,4,0,0");press()
 press();go(4);pos=destination;go(6);mph=4;go(9);assert(inspect().phase=="dispatch" and logged("left pickup"));mph=0;press()
 badCurbs=100;press();go(100);assert(not inspect() and not destination and not requested and fareCount==faresBefore+1);badCurbs=0
+gen+=1;stored="10,3,0,0";press();go(4);pos=destination;go(6);roadsideBlocked=true;boarded=true;go(2)
+local prior=leave;noSeat=true;go(15);assert(inspect().phase=="routing" and leave==prior);noSeat=false;realSeat=2;go(1);assert(inspect().seat==2)
+boarded=false;go(6);boarded=true;roadsideBlocked=false;go(5);assert(destination and inspect().phase=="ride" and leave==prior and stored=="10,3,0,0")
+noSeat=true;go(16);assert(inspect().phase=="ride" and leave==prior);noSeat=false;press();boarded=false;realSeat=1
+press();go(4);pos=destination;go(6);roadsideBlocked=true;boarded=true;go(2);boarded=false;local before=enter;go(14);assert(enter==before+1 and inspect().phase=="board");realSeat=2;boarded=true;roadsideBlocked=false;go(3);assert(destination and inspect().phase=="ride");boarded=false;go(14);assert(inspect().phase=="dispatch" and stored=="10,3,0,0");press()
+print("Seat flicker during routing and driving, alternate seat, true exit, one reboard and streak OK")
 print("Stability: alternate curbs, busy queue, seat retry, drift, wrong seat, late arrival, bounded failures OK")
 print("Friend pickup, two exits, cleanup, grocery fallback, reroute, early/late bonus, paid round trip OK")
 print("Paused dispatch/ride/stop, both errands, reboarding, bonus and single payout OK")

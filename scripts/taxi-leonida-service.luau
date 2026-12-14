@@ -1015,9 +1015,9 @@ local function fromBuf(b)
  local x,y,z=buffer.readf32(b,0),buffer.readf32(b,4),buffer.readf32(b,8)
  if math.abs(x)<32768 and math.abs(y)<32768 and math.abs(z)<2700 then return xyz(x,y,z) end
 end
-local function point(origin,wantedDistance,previous,minDistance)
+local function point(origin,wantedDistance,previous,minDistance,angle)
  for i=1,12 do
-  local a=math.random()*math.pi*2
+  local a=if angle then angle+(i-1)*2.39996 else math.random()*math.pi*2
   local radius=wantedDistance*(0.62+math.random()*0.43)
   local x,y=origin.x+math.cos(a)*radius,origin.y+math.sin(a)*radius
   if n("PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING","v3,buf,buf,i32->b",x,y,origin.z,nodeBuf,angleBuf,0) then
@@ -1044,6 +1044,7 @@ local function nextContract(t,origin)
  local a,heading=point(origin,t.level.pickup,t.previous,PICKUP_MIN_DISTANCE)
  if not a then return false end
  t.pick,t.heading,t.target=a,heading,nil
+ t.seatGap=0;t.friendGap=0;t.reboarded=false;t.seatedFor=0
  t.siteTries=0;t.poll=0;t.drift=0;t.queueRetries=0;t.seatRetry=false;t.curbGrace=false
  t.phase="prepare";t.time=0;t.hold=0;t.waitBonus=0;t.stage=0;t.comfort=100;t.rawDistance=0;t.seat=nil;t.lost=0;t.sample=0
  t.max=12; t.lastSample=nil; t.grace=0
@@ -1078,10 +1079,38 @@ local function findSeat(t,avoid)
  for _,i in ipairs({1,2,0}) do if i~=avoid and i<count-1 and not valid(seat(t.v,i)) then return i end end
 end
 local edgeBuf,edgeHeading=buffer.create(16),buffer.create(16)
+-- Rotate distance bands and headings, but never bypass roadside or pedestrian checks.
+local lengths={{430,850,570,1200},{680,1550,450,2050},{1250,2400,700,3200},{900,2650,550,3800},{1550,4200,850,5500}}
+local function chooseLeg(t)
+ if t.kind==1 and t.stage==0 then return math.random(170,320) end
+ if t.kind==5 and t.stage==1 then return t.level.leg end
+ t.band=((t.band or math.random(0,3))%4)+1
+ return lengths[t.rank][t.band]
+end
+local function recent(t,at)
+ for _,p in ipairs(t.recent or {}) do if distance(p,at)<180 then return true end end
+ return false
+end
+local function remember(t,at,dest)
+ t.recent=t.recent or {};table.insert(t.recent,dest)
+ if #t.recent>6 then table.remove(t.recent,1) end
+ t.bearing=math.atan2(dest.y-at.y,dest.x-at.x)
+ vise.log(string.format("[taxi] leg %d: %.0f m direct, %.0f s, attempts=%d",t.stage,distance(at,dest),t.max,t.routeTries))
+end
+local function limit(t,at,dest)
+ local d=distance(at,dest)
+ return math.max(32,(d+math.max(0,d-650)*.42)/t.level.pace+t.level.grace)
+end
 local function dropoff(at,t,scale,home)
- for _=1,3 do
+ for probe=1,3 do
   local road,heading
-  if home then road,heading=t.pick,t.heading else road,heading=point(at,(if t.kind==1 and t.stage==0 then 210 else t.level.leg)*scale,t.previous,90) end
+  if home then road,heading=t.pick,t.heading else
+   local radius=math.max(280,(t.radius or t.level.leg)*scale)
+   if t.kind==1 and t.stage==0 then radius=t.radius end
+   local angle=(t.bearing or 0)+t.direction+(probe-1)*2.094+(t.routeTries-1)*.93
+   road,heading=point(at,radius,t.previous,math.max(135,radius*.55),angle)
+   if road and t.routeTries<=5 and recent(t,road) then road=nil end
+  end
   if road and math.abs(heading)<7 then
    for _,turn in ipairs({0,math.pi}) do
     local ok,found=optional("PATH::_GET_POSITION_BY_SIDE_OF_ROAD_USING_HEADING","v3,f32,buf,buf->b",road.x,road.y,road.z,heading+turn,edgeBuf,edgeHeading)
@@ -1104,6 +1133,7 @@ local function dropoff(at,t,scale,home)
  end
 end
 local function routing(t)
+ t.radius=chooseLeg(t);t.direction=if t.bearing then math.random(60,145)*math.pi/180*(math.random(2)==1 and 1 or -1) else math.random()*math.pi*2
  gps(nil);t.phase="routing";t.time=0;t.max=15;t.poll=0;t.routeTries=0;t.dropPlan=nil
 end
 -- Prepare the extra passenger before advertising their location.
@@ -1139,7 +1169,7 @@ local function depart(t,at)
  t.poll=t.time+0.65
  if not t.dropPlan then
   t.routeTries+=1
-  local dest,road,lateral,heading,walk=dropoff(at,t,math.max(0.35,1-(t.routeTries-1)*0.16),t.kind==5 and t.stage==1)
+  local dest,road,lateral,heading,walk=dropoff(at,t,math.max(.06,.68^math.floor((t.routeTries-1)/3)),t.kind==5 and t.stage==1)
   if not dest then
    if t.routeTries==1 then brief(t,tr("search_dropoff")) end
    return
@@ -1160,7 +1190,7 @@ local function depart(t,at)
  if not gps(dest) then return end
  t.curbGrace=false;t.stage+=1;t.target=dest;t.previous=at;t.time=0;t.hold=0;t.lastSample=nil;t.grace=1.5;t.routeWarned=false
  t.rawDistance+=distance(at,dest)
- t.max=math.max(32,distance(at,dest)/t.level.pace+t.level.grace)
+ t.max=limit(t,at,dest);remember(t,at,dest)
  t.phase="ride"
  brief(t,tr("dropoff_instructions",t.stage,t.level.stops,t.max))
  if t.kind==4 and t.stage==t.level.stops then
@@ -1192,6 +1222,40 @@ local function riderSeat(t)
   for _,i in ipairs({1,2,0}) do if seat(t.v,i)==t.rider then return i end end
  end
  return nil
+end
+-- Seat handles can flicker while entering. Never dismiss an occupant on one sample.
+local function checkPassengers(t,at,k,dt)
+ local v=t.v
+ local live=alive(t.rider)
+ local actual=live and riderSeat(t)
+ local inside=live and vehicle(t.rider)==v
+ if actual~=nil and live then t.seat=actual end
+ if inside or (live and actual~=nil) then
+  t.seatGap=0
+ else
+  t.seatGap+=dt
+  if t.seatGap<2.5 then return false end
+  local spot=live and pos(t.rider)
+  vise.log(string.format("[taxi] rider lost phase=%s seat=%d alive=%s gap=%.1f",t.phase,t.seat,tostring(live),t.seatGap))
+  if spot and not t.reboarded and t.stage==0 and t.phase=="routing" and not t.friendRequest and not t.friend and not valid(vehicle(t.rider)) and k<1 and distance(at,spot)<15 and distance(at,t.pick)<16 then
+   local free=findSeat(t,t.seat) or findSeat(t)
+   if free~=nil then
+    t.seat=free;t.seatRetry=true;t.reboarded=true;t.seatGap=0;t.seatedFor=0;t.phase="board";t.time=0;t.max=21;t.drift=0
+    n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,free,1,0)
+    hint(tr("boarding"));return false
+   end
+  end
+  retry(t,tr(if t.phase=="routing" then "lost_before" else "lost_en_route"),false);return false
+ end
+ if t.friend and t.stage>=1 and t.phase~="friendBoard" and (t.stage>1 or t.phase=="routing") then
+  if alive(t.friend) and (seat(v,t.friendSeat)==t.friend or vehicle(t.friend)==v) then t.friendGap=0
+  else
+   t.friendGap+=dt
+   if t.friendGap>=2.5 then retry(t,tr("lost_en_route"),false) end
+   return false
+  end
+ end
+ return true
 end
 local function pay(t)
  -- Never retry a write with an uncertain result. On success, cash is booked before stats.
@@ -1306,12 +1370,15 @@ local function tick(dt)
  if t.phase=="board" then
   if not alive(t.rider) then vise.log("[taxi] rider unavailable during boarding");pickupFailure(t,tr("npc_gone"));return end
   local actual=riderSeat(t)
-  if actual~=nil then
+  if actual~=nil and vehicle(t.rider)==v then
+   t.seatedFor+=dt
+   if t.seatedFor<.35 then return end
    t.seat=actual;t.pickupFailures=0
-   speak(t,"arrival",true)
+   if not t.reboarded then speak(t,"arrival",true) end
    t.health=n("VEHICLE::GET_VEHICLE_BODY_HEALTH","h->f32",v)
    routing(t);depart(t,at);return
   end
+  t.seatedFor=0
   local gap=distance(at,t.pick)
   t.drift=if k>2.5 or gap>19 then t.drift+dt else 0
   if t.drift>=1.5 or gap>27 then
@@ -1387,17 +1454,18 @@ local function tick(dt)
   n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,t.seat,1,0)
   brief(t,tr("boarding"))
  elseif t.phase=="routing" then
-  if not alive(t.rider) or seat(v,t.seat)~=t.rider then retry(t,tr("lost_before"),true);return end
+  if not checkPassengers(t,at,k,dt) then return end
   depart(t,at)
  elseif t.phase=="friendBoard" then
-  if not alive(t.friend) or not alive(t.rider) or seat(v,t.seat)~=t.rider then retry(t,tr("npc_gone"),false);return end
+  if not checkPassengers(t,at,k,dt) then return end
+  if not alive(t.friend) then retry(t,tr("npc_gone"),false);return end
   if k>2.5 or distance(at,t.park)>6 then retry(t,tr("board_failed"),true);return end
   if seat(v,t.friendSeat)==t.friend and vehicle(t.friend)==v then
    t.extra=50;routing(t);depart(t,at);speak(t,"stop",true);hint(trip()[10].." +$50")
   end
  elseif t.phase=="ride" then
-  if t.friend and (not alive(t.friend) or (t.stage>1 and seat(v,t.friendSeat)~=t.friend)) then retry(t,tr("lost_en_route"),false);return end
-  if not alive(t.rider) or seat(v,t.seat)~=t.rider then retry(t,tr("lost_en_route"),true);return end
+  if not checkPassengers(t,at,k,dt) then return end
+  if t.friend and t.stage==1 and not alive(t.friend) then retry(t,tr("npc_gone"),false);return end
   local health=n("VEHICLE::GET_VEHICLE_BODY_HEALTH","h->f32",v)
   if health<=0.12 then endShift(tr("damage"));return end
   if health<t.health-0.007 then t.comfort-=math.min(40,(t.health-health)*125);t.health=health end
@@ -1423,7 +1491,7 @@ local function tick(dt)
     if not gps(dest) then retry(t,tr("route_blocked"),false);return end
     t.rawDistance+=distance(at,dest)-distance(at,t.target)
     t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading};t.target=dest
-    t.max=math.max(32,distance(at,dest)/t.level.pace+t.level.grace);t.time=0;t.hold=0
+    t.max=limit(t,at,dest);remember(t,at,dest);t.time=0;t.hold=0
     t.changed=true;t.extra=35;hint(trip()[3].."   +$35");return
    end
   end
@@ -1623,4 +1691,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] Stability v1.4.1 / T")
+vise.log("[taxi-leonida-service] Routes v1.5.0 / T")
