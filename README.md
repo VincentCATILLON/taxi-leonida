@@ -2,6 +2,8 @@
 
 A story-mode taxi career for GTA VI, built with [VISE](https://github.com/letilav0/VISE). Pick up NPC passengers, drive them to curbside stops, earn in-game cash, and unlock harder fares as you build a streak.
 
+Project website: [www.v3ry3d.com](https://www.v3ry3d.com).
+
 ## Requirements
 
 - GTA VI build **1.0.2.1**, story mode, on a Windows runner supported by VISE. Developed against a VODKA/LARP setup; other runners and builds have not been verified.
