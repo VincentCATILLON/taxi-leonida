@@ -26,7 +26,7 @@ The five tiers add longer routes, tighter timing and multi-stop fares. The servi
 
 The top-right panel shows how much time you have left, the distance to the marker, your next task, passenger comfort and your streak. The countdown turns amber at 20 seconds and red at 10. Multi-stop fares show the current leg. When the panel is unavailable the service falls back to the objective display.
 
-![Night pickup with the new taxi HUD showing 01:06 left and 255 m to the passenger](https://raw.githubusercontent.com/v3ry/taxi-leonida/v1.2.0/media/portwatch/gallery-hud.jpg)
+![Night pickup with the new taxi HUD showing 01:02 left and 255 m to the passenger](media/portwatch/gallery-hud.jpg)
 
 ## US voice pack
 
