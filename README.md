@@ -15,18 +15,24 @@ portwatch-verify-qfqzg5b4azvp
 
 ## Install and play
 
-1. Download [Taxi-Leonida-v1.2.0.zip](https://github.com/v3ry/taxi-leonida/releases/tag/v1.2.0) and extract it.
+1. Download [Taxi-Leonida-v1.3.0.zip](https://github.com/v3ry/taxi-leonida/releases/tag/v1.3.0) and extract it.
 2. With the game closed, copy **both** `taxi-leonida-service.luau` and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods.
 3. In free roam, get into the driver's seat of an existing **Stanier G2** or **Sojourn** and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
 4. Follow the GPS to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
 
 The five tiers add longer routes, tighter timing and multi-stop fares. The service uses the game's standard waypoint and will not replace your own: clear a manual waypoint before starting. Drop-offs look for a usable roadside stop with pedestrian access; they do not target specific building entrances.
 
+## Passenger stops and game-time countdowns
+
+On Multi-stop and VIP fares, the rider gets out for a private call (9 seconds) or an address check (6 seconds). Stay parked until the rider is back in the taxi. Waiting earns an extra $25 or $40 respectively by tier, included in the final tip. The HUD describes the errand; no phone animation is simulated.
+
+Timers, fare logic and HUD messages stop when the game clock freezes. If the game clock is unavailable, the script logs a warning and falls back to host time. Audio already playing may finish. Tested with simulated pauses, reboarding and payments, not a full in-game run.
+
 ## Live taxi HUD
 
 The top-right panel shows how much time you have left, the distance to the marker, your next task, passenger comfort and your streak. The countdown turns amber at 20 seconds and red at 10. Multi-stop fares show the current leg. When the panel is unavailable the service falls back to the objective display.
 
-![Night pickup with the new taxi HUD showing 01:02 left and 255 m to the passenger](media/portwatch/gallery-hud.jpg)
+![Night pickup with the new taxi HUD showing 01:02 left and 255 m to the passenger](https://raw.githubusercontent.com/v3ry/taxi-leonida/v1.3.0/media/portwatch/gallery-hud.jpg)
 
 ## US voice pack
 
@@ -44,7 +50,7 @@ If the runner doesn't expose the language or returns an unknown ID, the service 
 
 ## Experimental: TOTO spawner
 
-The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.2.0/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
+The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.3.0/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
 
 ## Uninstall
 

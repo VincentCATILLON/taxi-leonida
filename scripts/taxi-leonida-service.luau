@@ -833,11 +833,12 @@ local function optional(...) return pcall(n,...) end
 local function valid(h) return h and N.handle_valid(h) end
 local function exists(h) return valid(h) and n("ENTITY::DOES_ENTITY_EXIST","h->b",h) end
 local function alive(h) return exists(h) and not n("ENTITY::IS_ENTITY_DEAD","h->b",h) end
+local function xyz(x,y,z) return {x=x,y=y,z=z} end
 local function pos(h)
  local x,y,z=n("ENTITY::GET_ENTITY_COORDS","h,b->v3",h,true)
- if type(x)=="number" and type(y)=="number" and type(z)=="number" and math.abs(x)<32768 and math.abs(y)<32768 and math.abs(z)<2700 then return vector.create(x,y,z) end
+ if type(x)=="number" and type(y)=="number" and type(z)=="number" and math.abs(x)<32768 and math.abs(y)<32768 and math.abs(z)<2700 then return xyz(x,y,z) end
 end
-local function distance(a,b) return vector.magnitude(a-b) end
+local function distance(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2) end
 local function model(h) return string.upper(tostring(n("ENTITY::GET_ENTITY_MODEL","h->u64",h))) end
 local function hash(s) return string.upper(vise.mm3_64(s)) end
 local function vehicle(p) return n("0xE5D157829F6B52FE","h,b->h",p,false) end
@@ -975,7 +976,7 @@ end
 local nodeBuf,angleBuf,safeBuf,pedBuf=buffer.create(16),buffer.create(16),buffer.create(16),buffer.create(16)
 local function fromBuf(b)
  local x,y,z=buffer.readf32(b,0),buffer.readf32(b,4),buffer.readf32(b,8)
- if math.abs(x)<32768 and math.abs(y)<32768 and math.abs(z)<2700 then return vector.create(x,y,z) end
+ if math.abs(x)<32768 and math.abs(y)<32768 and math.abs(z)<2700 then return xyz(x,y,z) end
 end
 local function point(origin,wantedDistance,previous,minDistance)
  for i=1,12 do
@@ -984,7 +985,7 @@ local function point(origin,wantedDistance,previous,minDistance)
   local x,y=origin.x+math.cos(a)*radius,origin.y+math.sin(a)*radius
   if n("PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING","v3,buf,buf,i32->b",x,y,origin.z,nodeBuf,angleBuf,0) then
    local q=fromBuf(nodeBuf)
-   if q and distance(origin,q)>=math.max(wantedDistance*0.42,minDistance or 0) and math.abs(q.z-origin.z)<30 and distance(q,vector.create(x,y,origin.z))<120 and (not previous or distance(q,previous)>100) then
+   if q and distance(origin,q)>=math.max(wantedDistance*0.42,minDistance or 0) and math.abs(q.z-origin.z)<30 and distance(q,xyz(x,y,origin.z))<120 and (not previous or distance(q,previous)>100) then
     return q,buffer.readf32(angleBuf,0)
    end
   end
@@ -1005,7 +1006,7 @@ local function nextContract(t,origin)
  local a,heading=point(origin,t.level.pickup,t.previous,PICKUP_MIN_DISTANCE)
  if not a then return false end
  t.pick,t.heading,t.target=a,heading,nil
- t.phase="prepare";t.time=0;t.hold=0;t.stage=0;t.comfort=100;t.rawDistance=0;t.seat=nil;t.lost=0;t.sample=0
+ t.phase="prepare";t.time=0;t.hold=0;t.waitBonus=0;t.stage=0;t.comfort=100;t.rawDistance=0;t.seat=nil;t.lost=0;t.sample=0
  t.max=12; t.lastSample=nil; t.grace=0
  brief(t,tr("looking"))
  return true
@@ -1099,7 +1100,7 @@ local function pay(t)
  -- Never retry a write with an uncertain result. On success, cash is booked before stats.
  if t.paid then return end
  t.paid=true
- local tip=math.floor(math.max(0,t.comfort-70)*1.6)+math.min(profile.streak,8)*5
+ local tip=(t.waitBonus or 0)+math.floor(math.max(0,t.comfort-70)*1.6)+math.min(profile.streak,8)*5
  local reward=t.level.base+math.floor(t.rawDistance/24)+tip
  local ok,balance=optional("VISE::_ADD_CASH","u32,i64->i64",WALLET,reward)
  local amount=ok and tonumber(balance)
@@ -1132,6 +1133,44 @@ local function start(p,at)
  if not roof then vise.log("[taxi-leonida-service] Panneau taxi non signalé : châssis compatible accepté.") end
  if not nextContract(session,at) then endShift(tr("no_pickup")) end
 end
+local stops={
+ fr={"Appel privé","Vérification d’adresse","Attends ici","Retour du client","Attente"},
+ en={"Private call","Checking address","Wait here","Boarding again","Wait bonus"},
+ de={"Privatanruf","Adressprüfung","Hier warten","Steigt wieder ein","Wartebonus"},
+ it={"Telefonata","Verifica indirizzo","Aspetta qui","Risale in taxi","Attesa"},
+ ["es-ES"]={"Llamada privada","Ver dirección","Espera aquí","Vuelve a subir","Espera"},
+ ["pt-BR"]={"Ligação pessoal","Ver endereço","Espere aqui","Embarcando","Espera"},
+ pl={"Rozmowa","Sprawdza adres","Zaczekaj","Wsiada ponownie","Postój"},
+ ru={"Личный звонок","Проверка адреса","Ждите здесь","Посадка","Ожидание"},
+ ja={"電話中","住所確認","ここで待機","再乗車","待機"},ko={"개인 통화","주소 확인","대기하세요","재탑승","대기"},
+ ["zh-CN"]={"私人电话","核对地址","原地等候","重新上车","等候"},["zh-TW"]={"私人電話","確認地址","原地等候","重新上車","等候"},
+}
+stops["es-MX"]=stops["es-ES"]
+local function stopText() return stops[activeLocale] or stops.en end
+local function layover(t,at,k,dt)
+ local v=t.v
+ if not alive(t.rider) then retry(t,tr("npc_gone"),false);return end
+ if distance(at,t.park)>6 or k>3 then retry(t,tr("dropoff_interrupted"),true);return end
+ local aboard=seat(v,t.seat)==t.rider
+ if t.phase=="stepOut" then
+  if aboard or vehicle(t.rider)==v then return end
+  t.phase="errand";t.time=0;t.max=if t.reason==1 then 9 else 6
+  t.still=0
+  optional("TASK::TASK_STAND_STILL","h,i32->",t.rider,t.max*1000)
+ elseif t.phase=="errand" then
+  if k<1 and distance(at,t.park)<2 then t.still+=dt end
+  if t.time<t.max then return end
+  if not aboard and valid(seat(v,t.seat)) then t.seat=findSeat(t) end
+  if t.seat==nil then retry(t,tr("seat_busy"),false);return end
+  t.phase="returning";t.time=0;t.max=22
+  if not aboard then n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,t.seat,1,0) end
+ elseif aboard and vehicle(t.rider)==v then
+  if t.still>=(if t.reason==1 then 8.5 else 5.5) then t.waitBonus=if t.rank==5 then 40 else 25 end
+  t.rushed=false;t.sample=0
+  speak(t,"stop",true);routing(t);depart(t,at)
+  if t.waitBonus>0 then hint(stopText()[5].." +$"..t.waitBonus) end
+ end
+end
 local function tick(dt)
  local key=vise.input.just_pressed(KEY)
  if not key and not session then return end
@@ -1158,6 +1197,10 @@ local function tick(dt)
  t.time+=dt
  if t.phase=="dispatch" then
   if t.time>=t.max then t.paid=false;if not nextContract(t,at) then endShift(tr("no_route")) end end; return
+ end
+ if t.phase=="stepOut" or t.phase=="errand" or t.phase=="returning" then
+  if t.phase~="errand" and t.time>t.max then retry(t,tr("board_failed"),false);return end
+  layover(t,at,k,dt);return
  end
  if t.time>t.max then
   if t.phase=="model" then pickupFailure(t,tr("model_failed"))
@@ -1230,7 +1273,7 @@ local function tick(dt)
   local rawVx,rawVy=n("ENTITY::GET_ENTITY_VELOCITY","h,i32->v3",v,-1)
   t.sample=(t.sample or 0)+dt;t.grace=math.max(0,t.grace-dt)
   if t.sample>=0.28 and type(rawVx)=="number" and type(rawVy)=="number" then
-   local cur=vector.create(rawVx,rawVy,0)
+   local cur=xyz(rawVx,rawVy,0)
    if t.lastSample and t.grace<=0 and distance(cur,t.lastSample)/t.sample>(t.rank>=4 and 11 or 15) and k>5 then t.comfort-=t.rank>=4 and 3 or 2;t.grace=1.2 end
    t.lastSample=cur;t.sample=0
   end
@@ -1247,8 +1290,10 @@ local function tick(dt)
   t.hold=if distance(at,t.target)<=5 and progress>=0.5 and k<1 then t.hold+dt else 0
   if t.hold<1 then return end
   if t.stage<t.level.stops then
-   speak(t,"stop",true)
-   routing(t);depart(t,at)
+   t.phase="stepOut";t.time=0;t.max=12;t.park=at;t.reason=rotate("errand",2)
+   gps(nil);silence()
+   n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",t.rider,v,0,ZERO,0,0)
+   hint(stopText()[t.reason].." — "..stopText()[3])
    return
   end
   t.phase="exit";t.time=0;t.max=8;gps(nil)
@@ -1276,11 +1321,11 @@ local labels={
  ["zh-CN"]={"寻找乘客","接乘客","保持停车","寻找停车点","靠边停车","等待乘客下车","下一单","舒适度","连胜","返回出租车","结束"},
  ["zh-TW"]={"尋找乘客","接乘客","保持停車","尋找停車點","靠邊停車","等待乘客下車","下一單","舒適度","連勝","返回計程車","結束"},
 }
-local phaseIndex={waiting=2,board=3,routing=4,ride=5,exit=6,dispatch=7}
+local phaseIndex={stepOut=12,errand=13,returning=14,waiting=2,board=3,routing=4,ride=5,exit=6,dispatch=7}
 local function state(t)
  local l=labels[activeLocale] or labels.en
  local i=if t.lost>0 then 10 else phaseIndex[t.phase] or 1
- local seconds=if i==10 then 5-t.lost elseif i==2 or i==5 or i==7 then t.max-t.time else nil
+ local seconds=if i==10 then 5-t.lost elseif i==2 or i==5 or i==7 or i==13 then t.max-t.time else nil
  local left=seconds and math.max(0,math.ceil(seconds))
  local clock=left and string.format("%02d:%02d",math.floor(left/60),left%60) or "--:--"
  local dest=if i==2 then t.pick elseif i==5 then t.target else nil
@@ -1288,6 +1333,7 @@ local function state(t)
  local dist=if not meters then "" elseif meters>=1000 then string.format("%.1f km",meters/1000) else string.format("%.0f m",meters)
  local stage=if i==5 then string.format("  %d/%d",t.stage,t.level.stops) else ""
  local action=if i==5 and meters and meters>35 then "GPS" else l[i]
+ if i==12 then action=l[6] elseif i==13 then action=stopText()[t.reason].." / "..stopText()[3] elseif i==14 then action=stopText()[4] end
  return action..stage,clock,dist,seconds,i,l
 end
 local ui=vise.ui
@@ -1389,13 +1435,28 @@ local function updateDisplay(dt)
   end
  end
 end
+-- Freeze the entire update when game time is stationary, including HUD messages.
+local lastMs,clockWarning=nil,false
+local function gameStep(dt)
+ local ok,ms=optional("MISC::GET_GAME_TIMER","->i32")
+ if not ok or type(ms)~="number" then
+  if not clockWarning then vise.log("[taxi-leonida-service] Game clock unavailable: host timing fallback");clockWarning=true end
+  lastMs=nil;return math.clamp(tonumber(dt) or 0,0,.2)
+ end
+ local prev=lastMs;lastMs=ms
+ if not prev then return 0 end
+ local elapsed=ms-prev
+ if elapsed<=0 or elapsed>1000 then return 0 end
+ return math.min(.2,elapsed*.001)
+end
 local errors=0
 vise.on_tick(function(dt)
  if errors>=3 then return end
- refreshLanguage(math.clamp(tonumber(dt) or 0,0,0.2))
+ dt=gameStep(dt);if dt<=0 then return end
+ refreshLanguage(dt)
  local ok,err=pcall(tick,math.clamp(tonumber(dt) or 0,0,0.2))
  if not ok then errors+=1;pcall(endShift);hint(tr("error").." "..tostring(err)) end
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] HUD v1.2.0 / T")
+vise.log("[taxi-leonida-service] Escale v1.3.0 / T")
