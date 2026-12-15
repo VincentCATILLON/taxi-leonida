@@ -887,15 +887,138 @@ local function gps(at)
  end
  return false
 end
-local generation,profile=nil,{done=0,streak=0,earned=0,best=0}
-local session=nil
-
-local function save()
- if generation and vise.gameui and vise.gameui.save_set then
-  local p=profile
-  local ok,result=pcall(vise.gameui.save_set,SAVE,generation,string.format("%d,%d,%d,%d",p.done,p.streak,p.earned,p.best))
-  if not ok or result~=true then vise.log("[taxi-leonida-service] Progression non enregistrée dans la sauvegarde.") end
+local copy={
+ ["en"]={"Local", "Executive", "Senior", "Collector", "Photographer", "Critic", "Student", "Surgeon", "Musician", "Celebrity", "Comfort", "Time used", "No damage", "Stop", "Smooth ride", "Shift report", "Fares", "Riders", "Perfect", "Best streak", "Earnings", "Career", "Tip", "Level", "Not saved", "Target", "Personal best", "Failed", "Top fare"},
+ ["fr"]={"Habitué", "Cadre", "Retraité", "Collectionneur", "Photographe", "Critique", "Étudiant", "Chirurgien", "Musicien", "Célébrité", "Confort", "Temps utilisé", "Sans dégâts", "Arrêt", "Sans à-coup", "Bilan du service", "Courses", "Clients", "Parfaites", "Série record", "Gains", "Carrière", "Pourboire", "Niveau", "Non enregistré", "Objectif", "Record", "Échecs", "Meilleure course"},
+ ["de"]={"Stammgast", "Manager", "Rentner", "Sammler", "Fotograf", "Kritiker", "Student", "Chirurg", "Musiker", "Promi", "Komfort", "Zeit genutzt", "Kein Schaden", "Halt", "Sanft fahren", "Schichtbilanz", "Fahrten", "Fahrgäste", "Perfekt", "Beste Serie", "Verdienst", "Karriere", "Trinkgeld", "Stufe", "Nicht gespeichert", "Ziel", "Rekord", "Fehler", "Beste Fahrt"},
+ ["it"]={"Abituale", "Dirigente", "Anziano", "Collezionista", "Fotografo", "Critico", "Studente", "Chirurgo", "Musicista", "Celebrità", "Comfort", "Tempo usato", "Nessun danno", "Sosta", "Guida dolce", "Fine turno", "Corse", "Clienti", "Perfette", "Serie record", "Incasso", "Carriera", "Mancia", "Livello", "Non salvato", "Obiettivo", "Record", "Fallite", "Miglior corsa"},
+ ["es-ES"]={"Habitual", "Ejecutivo", "Jubilado", "Coleccionista", "Fotógrafo", "Crítico", "Estudiante", "Cirujano", "Músico", "Celebridad", "Confort", "Tiempo usado", "Sin daños", "Parada", "Sin tirones", "Fin de turno", "Viajes", "Clientes", "Perfectos", "Mejor racha", "Ingresos", "Carrera", "Propina", "Nivel", "Sin guardar", "Meta", "Récord", "Fallos", "Mejor viaje"},
+ ["pt-BR"]={"Freguês", "Executivo", "Idoso", "Colecionador", "Fotógrafo", "Crítico", "Estudante", "Cirurgião", "Músico", "Celebridade", "Conforto", "Tempo usado", "Sem danos", "Parada", "Sem trancos", "Fim do turno", "Corridas", "Clientes", "Perfeitas", "Melhor série", "Ganhos", "Carreira", "Gorjeta", "Nível", "Não salvo", "Meta", "Recorde", "Falhas", "Melhor corrida"},
+ ["pl"]={"Stały klient", "Dyrektor", "Senior", "Kolekcjoner", "Fotograf", "Krytyk", "Student", "Chirurg", "Muzyk", "Gwiazda", "Komfort", "Czas użyty", "Bez szkód", "Postój", "Płynna jazda", "Koniec zmiany", "Kursy", "Klienci", "Idealne", "Najl. seria", "Zarobki", "Kariera", "Napiwek", "Poziom", "Nie zapisano", "Cel", "Rekord", "Błędy", "Najl. kurs"},
+ ["ru"]={"Завсегдатай", "Бизнесмен", "Пенсионер", "Коллекционер", "Фотограф", "Критик", "Студент", "Хирург", "Музыкант", "Звезда", "Комфорт", "Время", "Без урона", "Стоп", "Без рывков", "Итоги смены", "Поездки", "Пассажиры", "Идеально", "Лучшая серия", "Доход", "Карьера", "Чаевые", "Уровень", "Не сохранено", "Цель", "Рекорд", "Срывы", "Лучший рейс"},
+ ["ko"]={"단골", "임원", "어르신", "수집가", "사진가", "평론가", "학생", "외과의", "음악가", "유명인", "승차감", "사용 시간", "무손상", "정차", "부드러운 운전", "근무 결과", "운행", "승객", "완벽", "최고 연속", "수입", "경력", "팁", "레벨", "저장 안 됨", "목표", "신기록", "실패", "최고 운임"},
+ ["zh-TW"]={"熟客", "主管", "長者", "收藏家", "攝影師", "評論家", "學生", "外科醫生", "音樂家", "名人", "舒適度", "耗時", "無損傷", "停車", "平穩駕駛", "當班總結", "行程", "乘客", "完美", "最高連勝", "收入", "生涯", "小費", "等級", "未儲存", "目標", "紀錄", "失敗", "最高車資"},
+ ["ja"]={"常連", "重役", "シニア", "収集家", "写真家", "評論家", "学生", "外科医", "音楽家", "有名人", "快適度", "経過時間", "無傷", "停車", "滑らかな運転", "勤務結果", "乗車回数", "乗客", "完璧", "最高連続", "収入", "キャリア", "チップ", "レベル", "未保存", "目標", "記録", "失敗", "最高運賃"},
+ ["zh-CN"]={"熟客", "高管", "老人", "收藏家", "摄影师", "评论家", "学生", "外科医生", "音乐家", "名人", "舒适度", "耗时", "无损伤", "停车", "平稳驾驶", "当班总结", "行程", "乘客", "完美", "最高连胜", "收入", "生涯", "小费", "等级", "未保存", "目标", "纪录", "失败", "最高车费"},
+ ["es-MX"]={"Habitual", "Ejecutivo", "Jubilado", "Coleccionista", "Fotógrafo", "Crítico", "Estudiante", "Cirujano", "Músico", "Celebridad", "Comodidad", "Tiempo usado", "Sin daños", "Parada", "Sin tirones", "Fin de turno", "Viajes", "Clientes", "Perfectos", "Mejor racha", "Ingresos", "Carrera", "Propina", "Nivel", "Sin guardar", "Meta", "Récord", "Fallos", "Mejor viaje"},
+}
+local function words() return copy[activeLocale] or copy.en end
+local fields={"done","streak","earned","best","xp","stars","reviews","meters","perfect","peak","tips","riders","failed","last"}
+local function decode(data)
+ local p={}
+ for _,key in ipairs(fields) do p[key]=0 end
+ if data==nil or data=="" then return p end
+ if type(data)~="string" or #data>256 then return nil end
+ local legacy=data:match("^%d+,%d+,%d+,%d+$")
+ if not legacy then
+  if data:sub(1,3)~="C2:" then return nil end
+  data=data:sub(4)
  end
+ local i=0
+ for x in (data..","):gmatch("(.-),") do
+  i+=1
+  if not fields[i] or not x:match("^%d+$") or tonumber(x)>1e12 then return nil end
+  p[fields[i]]=tonumber(x)
+ end
+ if legacy then
+  p.xp=math.min(100000,p.done*100);p.peak=p.streak;p.riders=p.done
+ elseif i~=#fields or p.last>10 or p.stars>5*p.reviews or p.stars<p.reviews then return nil end
+ return p
+end
+local function encode(p)
+ local out={}
+ for i,key in ipairs(fields) do out[i]=string.format("%.0f",p[key]) end
+ return "C2:"..table.concat(out,",")
+end
+local generation,profile=nil,decode(nil)
+local session,report,dirty=nil,nil,false
+local function save()
+ dirty=true
+ if generation and vise.gameui and vise.gameui.save_set then
+  local ok,result=pcall(vise.gameui.save_set,SAVE,generation,encode(profile))
+  dirty=not ok or result~=true
+ end
+ if dirty then vise.log("[taxi] Career not saved. Cash will not be replayed.") end
+end
+local function threshold(lv) local i=lv-1;return 100*i+6*i*(i-1) end
+local function level(xp)
+ local lv=1
+ while lv<50 and xp>=threshold(lv+1) do lv+=1 end
+ return lv
+end
+local function multiplier(n)
+ return if n>=20 then 3 elseif n>=15 then 2.5 elseif n>=10 then 2 elseif n>=5 then 1.5 elseif n>=3 then 1.2 else 1
+end
+local function rating(p)
+ return if p.reviews==0 then "--/5" else string.format("%.2f/5",p.stars/p.reviews)
+end
+-- Each condition is a soft tip objective, independent of the compulsory timer.
+-- Comfort floor, time budget %, final curb tolerance, clean body, smooth, extra tip.
+local goals={
+ {88,0,0,false,false,12},{0,65,0,false,false,32},{97,0,0,false,true,35},
+ {0,0,0,true,false,24},{0,0,2,false,false,28},{100,0,0,false,false,39},
+ {0,85,0,false,false,18},{0,75,0,true,false,42},{0,0,0,false,true,26},{95,0,3,false,false,50}
+}
+local function goalText(id)
+ local g,w=goals[id],words();local parts={}
+ if g[1]>0 then table.insert(parts,w[11].." "..g[1].."%+") end
+ if g[2]>0 then table.insert(parts,w[12].." <="..g[2].."%") end
+ if g[3]>0 then table.insert(parts,w[14].." <="..g[3].."m") end
+ if g[4] then table.insert(parts,w[13]) end
+ if g[5] then table.insert(parts,w[15]) end
+ return table.concat(parts," / ")
+end
+local function resetMeter(t)
+ -- A shuffled bag prevents duplicates in a shift; avoid repeating the last paid rider across loads.
+ if not t.bag or #t.bag==0 then t.bag={1,2,3,4,5,6,7,8,9,10} end
+ local i=math.random(1,#t.bag)
+ if #t.bag>1 and t.bag[i]==(t.person or profile.last) then i=i%#t.bag+1 end
+ t.person=table.remove(t.bag,i);t.mult=multiplier(profile.streak+1)
+ t.meters=0;t.billable=0;t.elapsed=0;t.budget=0;t.hit=false;t.jerk=false
+ t.anchor=nil;t.result=nil;t.arrived=false;t.parking=nil;t.quote=nil;t.used=0
+end
+local function openLeg(t,at,dest)
+ t.anchor=at;t.legStart=t.billable;t.direct=distance(at,dest);t.closest=t.direct
+ t.budget+=t.max
+end
+local function track(t,at,k,dt)
+ local d=distance(t.anchor,at);t.anchor=at;t.elapsed+=dt
+ if k>.35 and d>0 and d<=math.min(105*dt+2,k*dt*2+1.5) then
+  t.meters+=d
+  t.closest=math.min(t.closest,distance(at,t.target))
+  -- Only new progress towards this curb opens more billable distance.
+  t.billable=math.min(t.billable+d,t.legStart+1.55*(t.direct-t.closest)+20)
+ end
+end
+local function quote(t)
+ local g=goals[t.person]
+ t.used=math.ceil(100*t.elapsed/math.max(1,t.budget))
+ local ok=t.comfort>=g[1] and (g[2]==0 or t.used<=g[2]) and (not g[4] or not t.hit) and (not g[5] or not t.jerk)
+ local pending=ok and g[3]>0 and not t.arrived
+ local met=ok and not pending and (g[3]==0 or (t.parking or 99)<=g[3])
+ local tip=math.floor(math.max(0,t.comfort-70)*1.6)+(met and g[6] or 0)
+ if profile.reviews>=5 and profile.stars>=4.8*profile.reviews then tip+=10 end
+ local base=t.level.base+math.floor(t.billable/24)+2*math.floor(level(profile.xp)/5)
+ local fare=math.floor(base*t.mult)
+ local extra=t.extra or 0
+ if t.deadline and not t.arrived and t.time<=t.deadline then extra=65 end
+ t.quote={cash=fare+tip+extra,tip=tip,extra=extra,met=met,pending=pending,base=fare}
+ return t.quote
+end
+local function newShift()
+ return {age=0,done=0,riders=0,meters=0,earned=0,xp=0,perfect=0,peak=0,failed=0,tips=0,first=level(profile.xp),best=0}
+end
+local function settle(t,q)
+ local stars=math.clamp(5-math.floor((100-t.comfort)/10)-(q.met and 0 or 1),1,5)
+ local perfect=stars==5 and not t.hit and not t.jerk and t.comfort==100
+ local xp=55+t.rank*8+math.min(60,math.floor(t.billable/80))+(q.met and 25 or 0)+(perfect and 20 or 0)+(q.extra>0 and 15 or 0)
+ profile.streak+=1;profile.stars+=stars;profile.reviews+=1;profile.last=t.person
+ for _,p in ipairs({profile,t.shift}) do
+  p.done+=1;p.earned+=q.cash;p.tips+=q.tip;p.xp+=xp;p.riders+=if t.kind==1 then 2 else 1
+  p.meters+=math.floor(t.meters+.5);p.perfect+=if perfect then 1 else 0
+  p.best=math.max(p.best,q.cash);p.peak=math.max(p.peak,profile.streak)
+ end
+ t.result={stars=stars,xp=xp,up=level(profile.xp)>level(profile.xp-xp)}
 end
 local function unpin(h)
  if valid(h) then local b=buffer.fromstring(h); optional("ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED","buf->",b) end
@@ -994,21 +1117,26 @@ local function speak(t,event,urgent)
 end
 local function endShift(text)
  silence()
+ report=nil
  local t=session; session=nil;flashTime=0;lastDisplay=nil
  gps(nil); objective(nil); clearRider(t)
  if text then hint(text) end
 end
 local function loadProfile()
- if not (vise.gameui and vise.gameui.save_get) then return true end
+ if not (vise.gameui and vise.gameui.save_get) then return false end
  local ok,g,data,status=pcall(vise.gameui.save_get,SAVE)
- if not ok or type(g)~="number" then return true end
+ if not ok or type(g)~="number" or status=="not_read" then
+  if session then endShift(tr("save_loading")) end
+  report=nil;return false
+ end
  if generation~=g then
   if session then endShift(tr("save_loaded")) end
-  generation=g
-  local a,b,c,d=string.match(type(data)=="string" and data or "","^(%d+),(%d+),(%d+),(%d+)$")
-  profile={done=tonumber(a) or 0,streak=tonumber(b) or 0,earned=tonumber(c) or 0,best=tonumber(d) or 0}
+  report=nil
+  local nextProfile=decode(data)
+  if not nextProfile then vise.log("[taxi] Unknown career payload; refusing overwrite");return false end
+  generation=g;profile=nextProfile;dirty=false
  end
- return status~="not_read"
+ return true
 end
 local nodeBuf,angleBuf,safeBuf,pedBuf=buffer.create(16),buffer.create(16),buffer.create(16),buffer.create(16)
 local function fromBuf(b)
@@ -1034,6 +1162,7 @@ end
 local function nextContract(t,origin)
  local rank=1
  for i,m in ipairs(modes) do if profile.done>=m.at then rank=i end end
+ resetMeter(t)
  t.kind=assignment(rank,profile.done);t.changed=false;t.attempted=false;t.extra=0;t.deadline=nil
  t.level=table.clone(modes[rank]); t.rank=rank
  if t.kind~=1 then t.level.stops=1;if rank==4 then t.level.name="tier_express" end end
@@ -1054,7 +1183,12 @@ local function nextContract(t,origin)
 end
 local function retry(t,text,failed)
  clearRider(t); gps(nil); objective(nil)
- if failed and profile.streak>0 then profile.streak=0; save() end
+ if failed then
+  profile.streak=0;profile.failed+=1;t.shift.failed+=1
+  if t.stage>0 and t.phase=="ride" then profile.stars+=2;profile.reviews+=1 end
+  save()
+ end
+ if not t.paid then t.quote=nil end
  t.phase="dispatch";t.time=0;t.max=failed and 7 or 5
  hint(text.." "..tr("new_fare"))
 end
@@ -1207,6 +1341,7 @@ local function depart(t,at)
  t.curbGrace=false;t.stage+=1;t.target=dest;t.previous=at;t.time=0;t.hold=0;t.lastSample=nil;t.grace=1.5;t.routeWarned=false
  t.rawDistance+=distance(at,dest)
  t.max=limit(t,at,dest);remember(t,at,dest)
+ openLeg(t,at,dest);quote(t)
  t.phase="ride"
  brief(t,tr("dropoff_instructions",t.stage,t.level.stops,t.max))
  if t.kind==4 and t.stage==t.level.stops then
@@ -1221,6 +1356,24 @@ local function pickupFailure(t,text)
  else retry(t,text,false) end
 end
 -- Reject a site, not the shift: at most one new road per poll. No accepted spawn is resubmitted.
+-- Try each template once at the same curb, without touching the spawn queue.
+local function requestClient(t,why)
+ if t.modelRequested then
+  optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false
+ end
+ while t.templateTry<#t.templates do
+  t.templateTry+=1
+  local client=t.templates[t.templateTry]
+  t.riderHash=hash(client)
+  vise.log(string.format("[taxi] template %d/%d %s %s (%s)",t.templateTry,#t.templates,client,t.riderHash,why))
+  if optional("STREAMING::REQUEST_MODEL","u64->",t.riderHash) then
+   t.modelRequested=true;t.phase="model";t.time=0;t.max=if t.templateTry==#t.templates then 12 else 5
+   t.poll=0;t.refreshAt=2
+   return
+  end
+ end
+ pickupFailure(t,tr("model_failed"))
+end
 local function relocate(t,at,why)
  if t.modelRequested then
   optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false
@@ -1277,13 +1430,12 @@ local function pay(t)
  -- Never retry a write with an uncertain result. On success, cash is booked before stats.
  if t.paid then return end
  t.paid=true
- local tip=(t.extra or 0)+(t.waitBonus or 0)+math.floor(math.max(0,t.comfort-70)*1.6)+math.min(profile.streak,8)*5
- local reward=t.level.base+math.floor(t.rawDistance/24)+tip
+ local q=t.quote
+ local reward,tip=q.cash,q.tip
  local ok,balance=optional("VISE::_ADD_CASH","u32,i64->i64",WALLET,reward)
  local amount=ok and tonumber(balance)
  if not amount or amount<0 then endShift(tr("payment_unconfirmed")); return end
- profile.done+=1;profile.streak+=1;profile.earned+=reward;profile.best=math.max(profile.best,reward)
- save()
+ settle(t,q);save()
  retry(t,tr("payment",reward,tip,t.comfort,profile.done,profile.earned),false)
 end
 local function start(p,at)
@@ -1308,7 +1460,8 @@ local function start(p,at)
  -- Empty wallets may lack a cash item. A positive fare can create it via VISE.
  if not ok or not tonumber(cash) or tonumber(cash)<-1 then hint(tr("wallet_unavailable")); return end
  if tonumber(cash)==-1 then vise.log("[taxi-leonida-service] Wallet empty or unavailable; credit only at drop-off.") end
- session={p=p,v=v,model=m,phase="dispatch",time=0,max=0,previous=nil}
+ report=nil
+ session={shift=newShift(),p=p,v=v,model=m,phase="dispatch",time=0,max=0,previous=nil}
  if not roof then vise.log("[taxi-leonida-service] Panneau taxi non signalé : châssis compatible accepté.") end
  if not nextContract(session,at) then endShift(tr("no_pickup")) end
 end
@@ -1328,18 +1481,28 @@ stops["es-MX"]=stops["es-ES"]
 local function stopText() return stops[activeLocale] or stops.en end
 local function tick(dt)
  local key=vise.input.just_pressed(KEY)
- if not key and not session then return end
+ if report then
+  report.left-=dt
+  if report.left<=0 or key then report=nil end
+ end
+ if not key and not session and not report then return end
  if not loadProfile() then if key then hint(tr("save_loading")) end; return end
  if vise.gameui and vise.gameui.mission_flag then
   local ok,story=pcall(vise.gameui.mission_flag)
-  if ok and story==true then if session then endShift(tr("story_started")) elseif key then hint(tr("free_roam")) end; return end
+  if ok and story==true then report=nil;if session then endShift(tr("story_started")) elseif key then hint(tr("free_roam")) end; return end
  end
- if key and session then endShift(tr("shift_end")); return end
+ if key and session then
+  local shift=session.shift
+  if dirty then save() end
+  endShift(tr("shift_end"));report=shift;report.left=14;flashTime=0;return
+ end
+ if report then return end
  local p=n("PLAYER::GET_PLAYER_PED","i32->h",0)
  local at=alive(p) and pos(p) or nil
  if key then start(at and p,at); return end
  local t=session
  if not t then return end
+ t.shift.age+=dt
  if not at or p~=t.p or not alive(t.v) then endShift(tr("unavailable")); return end
  if vehicle(p)~=t.v or seat(t.v,-1)~=p then
   t.lost=(t.lost or 0)+dt
@@ -1391,7 +1554,8 @@ local function tick(dt)
  end
  if t.time>t.max then
   vise.log("[taxi] timeout: "..t.phase)
-  if t.phase=="model" then pickupFailure(t,tr("model_failed"))
+  if t.phase=="exit" then retry(t,tr("timeout"),false)
+  elseif t.phase=="model" then requestClient(t,"previous model timed out")
   elseif t.phase=="spawn" then pickupFailure(t,tr("spawn_missing"))
   elseif t.phase=="routing" then retry(t,if t.routeWarned then tr("route_blocked") else tr("no_curb"),false)
   else retry(t,tr("timeout"),true) end
@@ -1401,24 +1565,34 @@ local function tick(dt)
   if t.time<t.poll then return end
   local spawn,head=curb(t)
   if not spawn then relocate(t,at,"no_sidewalk");return end
-  local client=CLIENTS[math.random(#CLIENTS)]
-  local group=if client:sub(1,4)=="a_f_" then "f" else "m"
-  t.speaker=cast[group][rotate(group,#cast[group])]
+  t.templates=table.clone(CLIENTS);t.templateTry=0
+  for j=#t.templates,2,-1 do
+   local i=math.random(j);t.templates[j],t.templates[i]=t.templates[i],t.templates[j]
+  end
+  t.spawn=spawn;t.spawnHead=head
   t.chatted=false;t.warned=false;t.rushed=false
-  t.spawn=spawn;t.riderHash=hash(client)
-  t.spawnHead=head;t.modelRequested=true
-  if not optional("STREAMING::REQUEST_MODEL","u64->",t.riderHash) then pickupFailure(t,tr("load_refused"));return end
-  t.phase="model";t.time=0;t.max=12;t.poll=0
+  requestClient(t,"pickup")
   vise.log("[taxi-leonida-service] Préparation du client à "..string.format("%.0f m.",distance(at,t.pick)))
  elseif t.phase=="model" then
   if t.time<t.poll then return end;t.poll=t.time+0.2
-  if not n("STREAMING::HAS_MODEL_LOADED","u64->b",t.riderHash) then return end
+  local checked,loaded=optional("STREAMING::HAS_MODEL_LOADED","u64->b",t.riderHash)
+  if not checked then requestClient(t,"load check failed");return end
+  if not loaded then
+   if t.time>=t.refreshAt then
+    t.refreshAt=t.time+2
+    optional("STREAMING::REQUEST_MODEL","u64->",t.riderHash)
+   end
+   return
+  end
   if distance(at,t.pick)<PICKUP_MIN_DISTANCE then relocate(t,at,"too_close");return end
   local spawn=t.spawn
   if closest(spawn,8) then relocate(t,at,"pickup_occupied");return end
   local ok,accepted=optional("VISE::_CREATE_PED","u64,v3,f32->i32",t.riderHash,spawn.x,spawn.y,spawn.z,t.spawnHead)
   if ok and accepted==0 and t.queueRetries<5 then t.queueRetries+=1;t.poll=t.time+.5;return end
   if not ok or accepted~=1 then pickupFailure(t,tr("create_refused"));return end
+  local group=if t.templates[t.templateTry]:sub(1,4)=="a_f_" then "f" else "m"
+  t.speaker=cast[group][rotate(group,#cast[group])]
+  vise.log(string.format("[taxi] template ready %s after %.2fs",t.riderHash,t.time))
   t.phase="spawn";t.time=0;t.max=14;t.poll=0
   vise.log("[taxi-leonida-service] Création client acceptée : "..t.riderHash)
  elseif t.phase=="spawn" then
@@ -1456,21 +1630,24 @@ local function tick(dt)
  elseif t.phase=="ride" then
   if not checkPassengers(t,at,k,dt) then return end
   if t.friend and t.stage==1 and not alive(t.friend) then retry(t,tr("npc_gone"),false);return end
+  track(t,at,k,dt)
   local health=n("VEHICLE::GET_VEHICLE_BODY_HEALTH","h->f32",v)
   if health<=0.12 then endShift(tr("damage"));return end
-  if health<t.health-0.007 then t.comfort-=math.min(40,(t.health-health)*125);t.health=health end
+  if health<t.health-0.007 then t.hit=true;t.comfort-=math.min(40,(t.health-health)*(if t.person==4 then 165 else 125));t.health=health end
   local rawVx,rawVy=n("ENTITY::GET_ENTITY_VELOCITY","h,i32->v3",v,-1)
   t.sample=(t.sample or 0)+dt;t.grace=math.max(0,t.grace-dt)
   if t.sample>=0.28 and type(rawVx)=="number" and type(rawVy)=="number" then
    local cur=xyz(rawVx,rawVy,0)
-   if t.lastSample and t.grace<=0 and distance(cur,t.lastSample)/t.sample>(t.rank>=4 and 11 or 15) and k>5 then t.comfort-=t.rank>=4 and 3 or 2;t.grace=1.2 end
+   if t.lastSample and t.grace<=0 and distance(cur,t.lastSample)/t.sample>(t.rank>=4 and 11 or 15) and k>5 then t.jerk=true;t.comfort-=(if t.person==3 or t.person==9 then 5 elseif t.rank>=4 then 3 else 2);t.grace=1.2 end
    t.lastSample=cur;t.sample=0
   end
-  if not t.warned and t.comfort<=88 then
+  quote(t)
+  local pref=goals[t.person]
+  if not t.warned and (t.comfort<=88 or t.comfort<pref[1] or (pref[4] and t.hit) or (pref[5] and t.jerk)) then
    t.warned=true;speak(t,"rough",true)
-  elseif not t.rushed and t.time>=t.max*0.8 and distance(at,t.target)>70 then
+  elseif not t.rushed and (t.time>=t.max*0.8 or (pref[2]>0 and t.used>=pref[2]-12)) and distance(at,t.target)>70 then
    t.rushed=true;speak(t,"hurry",false)
-  elseif not t.chatted and not t.warned and not t.rushed and t.time>12 and distance(at,t.target)>120 then
+  elseif not t.chatted and not t.warned and not t.rushed and t.person~=6 and t.person~=10 and t.time>(if t.person==1 or t.person==7 then 7 else 12) and distance(at,t.target)>120 then
    t.chatted=true;speak(t,"chat",false)
   end
   if t.comfort<t.level.minimum then retry(t,tr("rough_drive"),true);return end
@@ -1481,8 +1658,10 @@ local function tick(dt)
     if not gps(dest) then retry(t,tr("route_blocked"),false);return end
     t.rawDistance+=distance(at,dest)-distance(at,t.target)
     t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading};t.target=dest
+    t.budget-=math.max(0,t.max-t.time)
     t.max=limit(t,at,dest);remember(t,at,dest);t.time=0;t.hold=0
-    t.changed=true;t.extra=35;hint(trip()[3].."   +$35");return
+    openLeg(t,at,dest)
+    t.changed=true;t.extra=35;quote(t);hint(trip()[3].."   +$35");return
    end
   end
   local plan=t.dropPlan
@@ -1498,13 +1677,15 @@ local function tick(dt)
    hint(trip()[6]);return
   end
   if t.deadline and t.time<=t.deadline then t.extra=65 end
+  t.arrived=true;t.parking=distance(at,t.target);quote(t)
   if t.friend then n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",t.friend,v,0,ZERO,0,0) end
   t.phase="exit";t.time=0;t.max=12;gps(nil)
   n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",t.rider,v,0,ZERO,0,0)
   brief(t,tr("arrived"))
   speak(t,"bye",true)
  elseif t.phase=="exit" then
-  if not alive(t.rider) or k>2.5 or distance(at,t.target)>16 then retry(t,tr("dropoff_interrupted"),true);return end
+  if not alive(t.rider) then retry(t,tr("npc_gone"),false);return end
+  if k>2.5 or distance(at,t.target)>16 then retry(t,tr("dropoff_interrupted"),true);return end
   if t.friend and (not alive(t.friend) or seat(v,t.friendSeat)==t.friend or vehicle(t.friend)==v) then return end
   if seat(v,t.seat)~=t.rider and vehicle(t.rider)~=v then pay(t) end
  end
@@ -1529,7 +1710,7 @@ local phaseIndex={friendBoard=15,stepOut=12,errand=13,returning=14,waiting=2,boa
 local function state(t)
  local l=labels[activeLocale] or labels.en
  local i=if t.lost>0 then 10 else phaseIndex[t.phase] or 1
- local seconds=if i==10 then 5-t.lost elseif i==2 or i==5 or i==7 or i==13 then t.max-t.time else nil
+ local seconds=if i==10 then 5-t.lost elseif t.phase=="dispatch" then t.max-t.time elseif i==2 or i==5 or i==7 or i==13 then t.max-t.time else nil
  local left=seconds and math.max(0,math.ceil(seconds))
  local clock=left and string.format("%02d:%02d",math.floor(left/60),left%60) or "--:--"
  local dest=if i==2 then t.pick elseif i==5 then t.target else nil
@@ -1557,14 +1738,15 @@ local digits={['0']='abcdef',['1']='bc',['2']='abdeg',['3']='abcdg',['4']='bcfg'
 local segments={a={1,0,14,3},b={14,2,3,13},c={14,17,3,13},d={1,29,14,3},e={0,17,3,13},f={0,2,3,13},g={1,14.5,14,3}}
 local function drawPanel()
  local w,h=ui.viewport_size()
- if w<400 or h<300 then return end
+ if w<400 or h<520 then return end
  local t=session
  local note=flashTime>0 and flash or nil
- if not t and not note then hudAge=0;return end
+ if t and t.result then note=nil end
+ if not t and not note and not report then hudAge=0;return end
  local _,fh=ui.measure_text("TAXI")
  if not fh or fh<=0 then return end
  local s=math.max(math.clamp(h/1000,.84,1.65),fh/19)
- local width=math.min(w-32,math.max(315*s,fh*20))
+ local width=math.min(w-32,math.max(342*s,fh*22))
  local x,y=w-width-math.min(0.035*w,64),h*.065
  local pad=15*s;local inner=width-2*pad
  local function box(a,b,c,d,col,alpha,r)
@@ -1587,7 +1769,46 @@ local function drawPanel()
   table.insert(rows,line);return rows
  end
  local rows=note and wrap(note) or {}
- local base=if t then 155*s else 0
+ local wds=words()
+ local function pair(row,left,right,color)
+  local limit=inner-ui.measure_text(right)-8*s
+  if ui.measure_text(left)>limit then
+   local short=""
+   for ch in left:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+    if ui.measure_text(short..ch.."..")>limit then break end
+    short..=ch
+   end
+   left=short..".."
+  end
+  text(pad,row*s,left,dim);text(width-pad,row*s,right,color or white,true)
+ end
+ local lv=level(profile.xp)
+ local function progress(row)
+  local frac=if lv==50 then 1 else (profile.xp-threshold(lv))/(threshold(lv+1)-threshold(lv))
+  box(pad,row*s,inner,3*s,rail);box(pad,row*s,inner*frac,3*s,gold)
+ end
+ if report then
+  local r=report
+  box(0,0,width,426*s,ink,.96,9*s);box(0,0,4*s,426*s,gold)
+  pair(12,wds[16],string.format("%02d:%02d",math.floor(r.age/60),math.floor(r.age%60)),gold)
+  pair(42,wds[17].." / "..wds[18],r.done.." / "..r.riders)
+  pair(68,wds[19].." / "..wds[28],r.perfect.." / "..r.failed)
+  pair(94,wds[20].." / km",r.peak..string.format(" / %.2f",r.meters/1000))
+  pair(120,wds[23],"$"..r.tips)
+  pair(146,wds[21],"+$"..r.earned.."   +"..r.xp.." XP",mint)
+  progress(175)
+  pair(186,wds[22].."   "..rating(profile),wds[24].." "..(if lv>r.first then r.first.." > " else "")..lv,gold)
+  pair(212,wds[17].." / "..wds[18],profile.done.." / "..profile.riders)
+  pair(238,wds[19].." / "..wds[28],profile.perfect.." / "..profile.failed)
+  pair(264,wds[20].." / km",profile.peak..string.format(" / %.2f",profile.meters/1000))
+  pair(290,wds[29],"$"..profile.best)
+  pair(316,wds[23],"$"..profile.tips)
+  pair(342,wds[21],"$"..profile.earned,mint)
+  pair(368,wds[24].." "..lv,profile.xp..(if lv<50 then " / "..threshold(lv+1) else "").." XP",gold)
+  pair(394,if dirty then wds[25] else "TAXI  /  LEONIDA","[T]   "..math.ceil(r.left).." s",if dirty then red else dim)
+  hudAge=0;return
+ end
+ local base=if t and t.person then 279*s elseif t then 155*s else 0
  local total=base+(note and (#rows*(fh+3)+pad*1.7) or 0)
  box(0,0,width,total,ink,.92,9*s);box(0,0,4*s,total,gold,1,2*s)
  if t then
@@ -1610,13 +1831,41 @@ local function drawPanel()
     a+=22*s
    end
   end
-  text(width-pad,49*s,dist,white,true)
+  if t.person and t.quote and (index==5 or index==6 or t.result) then
+   text(width-pad,39*s,"$"..t.quote.cash,mint,true)
+   text(width-pad,60*s,if t.result then "+"..t.result.xp.." XP" else dist,white,true)
+  else text(width-pad,49*s,dist,white,true) end
   box(pad,84*s,inner,4*s,rail);if sec then box(pad,84*s,inner*math.clamp(sec/(index==10 and 5 or t.max),0,1),4*s,tint) end
+  if ui.measure_text(action)>inner then action=wrap(action)[1] end
   text(pad,96*s,action,white)
   local comfort=math.clamp(t.comfort,0,100)
   local quality=if comfort<=t.level.minimum+10 then red elseif comfort<85 then gold else mint
   text(pad,124*s,string.format("%s  %.0f%%",l[8],comfort),quality)
   text(width-pad,124*s,l[9].."  "..profile.streak,dim,true)
+  if t.person then
+   progress(151)
+   pair(160,if dirty then wds[25] else wds[24].." "..lv.."   "..rating(profile),wds[17].." "..t.shift.done.."   $"..t.shift.earned,if dirty then red else gold)
+   local q=t.quote
+   if t.result then
+    pair(188,wds[t.person],t.result.stars.."/5   "..string.format("x%.1f",t.mult),mint)
+    pair(215,(if t.result.up then wds[24].." "..lv.." !  " else "")..wds[23],"+$"..q.tip,gold)
+    pair(242,wds[20].."  "..profile.peak,string.format("%.2f km",t.meters/1000))
+   elseif t.phase=="dispatch" then
+    pair(188,wds[21],"$"..t.shift.earned,mint)
+    pair(215,wds[22],profile.xp.." XP")
+    pair(242,wds[20],tostring(profile.peak))
+   else
+    local g=goals[t.person]
+    local color=if not q or q.pending then gold elseif q.met then mint else red
+    pair(188,wds[t.person]..(if not q or q.pending or g[2]>0 then "   +$"..g[6] else ""),string.format("x%.1f",t.mult)..(if q and index~=5 and index~=6 then "  $"..q.cash else ""),mint)
+    local current=if g[2]>0 then t.used.."%" elseif g[3]>0 and t.stage==t.level.stops and t.target and t.carPos and distance(t.target,t.carPos)<50 then string.format("%.1f m",distance(t.target,t.carPos)) else ""
+    local goal=goalText(t.person)
+    if ui.measure_text(goal)+ui.measure_text(current)+8*s>inner then current="" end
+    pair(215,goal,if current~="" then current elseif q and not q.pending then (if q.met then "+$"..g[6] else "$0") else "...",color)
+    box(6*s,218*s,4*s,14*s,color)
+    pair(242,wds[23].." $"..(q and q.tip or 0)..(if q and q.extra>0 then "  +$"..q.extra else ""),string.format("%.2f km",t.meters/1000))
+   end
+  end
  end
  if note then
   if t then box(pad,base,inner,1,rail) end
@@ -1640,8 +1889,10 @@ local function updateDisplay(dt)
  if session then
   local action,clock,dist,_,_,l=state(session)
   text=clock.."  |  "..action.."  "..dist.."  |  "..l[8]..string.format(" %.0f%%",session.comfort)
+  if session.person and session.phase~="dispatch" then text..="\n"..words()[session.person].." / "..goalText(session.person).."  $"..(session.quote and session.quote.cash or 0).."  x"..session.mult end
   if flashTime>0 then text..="\n"..flash end
  end
+ if report then text=words()[16].."  $"..report.earned.."  +"..report.xp.." XP  "..rating(profile).."  "..words()[24].." "..level(profile.xp) end
  if text~=lastDisplay then
   lastDisplay=text;objective(text)
   if text and objId==0 and flashTime>0 and flash~=lastNotice and vise.gameui and vise.gameui.notice then
@@ -1673,4 +1924,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] Routes v1.5.0 / Fast GPS / Friends only / T")
+vise.log("[taxi-leonida-service] Career v1.6.0 / Model retry / T")

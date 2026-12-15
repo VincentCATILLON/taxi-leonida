@@ -1,4 +1,4 @@
-# Taxi Leonida
+# Taxi Leonida v1.6.0 — The Career Update
 
 ![Taxi Leonida — a passenger steps out of an orange taxi](https://raw.githubusercontent.com/v3ry/taxi-leonida/main/media/portwatch/banner.png)
 
@@ -15,14 +15,45 @@ portwatch-verify-qfqzg5b4azvp
 
 ## Install and play
 
-1. Download and extract [Taxi-Leonida-v1.5.0.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.5.0/Taxi-Leonida-v1.5.0.zip).
+1. Download and extract [Taxi-Leonida-v1.6.0.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.6.0/Taxi-Leonida-v1.6.0.zip). Back up your save before upgrading.
 2. With the game closed, copy **both** `taxi-leonida-service.luau` and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods.
 3. In free roam, get into the driver's seat of an existing **Stanier G2** or **Sojourn** and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
 4. Follow the GPS to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
 
 The five tiers add longer routes, tighter timing and multi-stop fares. The service uses the game's standard waypoint and will not replace your own: clear a manual waypoint before starting. Drop-offs look for a usable roadside stop with pedestrian access; they do not target specific building entrances.
 
+## v1.6.0 — The Career Update
+
+**Back up your GTA save before playing.** This build migrates the four-field v1.5.0 record in place on the first successful stats write. It keeps completed fares, active streak, total earnings and best payout. We credit 100 XP per earlier fare (up to 100,000), one passenger per fare and the current streak as the initial record. Earlier mileage, reviews, tips, failures and perfect rides were not tracked. They start at zero. The old script cannot read the new C2 record: restore the backup before rolling back. VISE stages the record; save the game normally after a shift. If the HUD says Not saved, end the shift with T to retry the stats write. Never repeat a cash payment manually.
+
+Press **T** to start and **T** again to end the shift. The 14-second report compares shift totals with lifetime stats. Use T to start another shift immediately. The top tier indicator (1–5) is job difficulty, not your career level (1–50). The gold bar below comfort tracks level progress. Your profile follows the active save, not a particular vehicle.
+
+### Passenger goals
+
+A shuffled set of ten passenger types gives each fare a secondary objective. The displayed bonus is included in the tip when earned, not added twice. Missing it does not cancel the ride. Time goals count actual driving-phase time against the combined driving budget, not boarding or routing. Parking goals use the final curb only. Damage and sudden movements are inferred from body health and changes in velocity. Characters reuse the existing US voices; the script varies reaction timing, not appearance or dialogue recordings.
+
+- Local: at least 88% comfort (+$12); starts chatting sooner.
+- Executive: use at most 65% of the available time (+$32).
+- Senior: keep 97% comfort and avoid abrupt driving (+$35).
+- Collector: no detected body damage (+$24); damage costs more comfort.
+- Photographer: finish within 2 m of the curb marker (+$28).
+- Critic: finish with 100% comfort (+$39); no small talk.
+- Student: use at most 85% of the available time (+$18).
+- Surgeon: finish within 75% of the time without damage (+$42).
+- Musician: avoid sudden changes of velocity (+$26). Like seniors, musicians are more sensitive to jolts.
+- Celebrity: keep 95% comfort and finish within 3 m (+$50); no small talk.
+
+### Meter, stars and XP
+
+The live dollar amount is an estimate including tip and applicable scenario bonuses. Only a confirmed exit pays. The running distance is measured with the rider aboard. Meter credit increases by $1 per 24 billable metres. To reduce loop farming, each leg unlocks up to 1.55 times its best progress toward the curb plus 20 m, never more than sampled travel. Stationary drift and implausible jumps are filtered. Actual roads can be longer. The multiplier applies to the base and metered fare, not tips or scenario bonuses: **3rd / 5th / 10th / 15th / 20th** consecutive successful fare earns **1.2x / 1.5x / 2x / 2.5x / 3x** respectively. Driver failures break the streak; technical retries do not.
+
+Stars average actual reviews (shown as --/5 until the first). Lose one star per ten comfort points lost and one for missing the goal, down to one. A driver failure during the ride counts as two stars. Maintain at least 4.8 after five reviews to earn $10 extra tip. Perfect rides require full comfort, a met goal, no damage and no harsh manoeuvres. XP rewards difficulty, billable distance, goals, perfect rides and scenario bonuses. Each fifth career level adds $2 to the base rate, up to $20 at level 50. Mileage and earnings in the report count paid rides only. Shift duration uses active game time.
+
+Offline validation covers simulated payments, save migration, recovery, level thresholds, passenger objectives and HUD calls. Live game rendering, save persistence after restarting GTA and driving sensitivity still need testing on your runner.
+
 ## Route variety and passenger stability
+
+If a passenger model fails to load, the service retries streaming and tries alternate models at the same curb. If this persists, report the `[taxi] template` lines from `vise.log` and your VISE version.
 
 The script looks for a curb while the passenger boards. The destination and timer wait for boarding confirmation.
 
@@ -57,7 +88,7 @@ Timers, fare logic and HUD messages stop when the game clock freezes. If the gam
 
 The top-right panel shows how much time you have left, the distance to the marker, your next task, passenger comfort and your streak. The countdown turns amber at 20 seconds and red at 10. Multi-stop fares show the current leg. When the panel is unavailable the service falls back to the objective display.
 
-![Night pickup with the new taxi HUD showing 01:02 left and 255 m to the passenger](https://raw.githubusercontent.com/v3ry/taxi-leonida/v1.5.0/media/portwatch/gallery-hud.jpg)
+![Earlier v1.5.0 HUD showing 01:02 left and 255 m to the passenger](https://raw.githubusercontent.com/v3ry/taxi-leonida/v1.5.0/media/portwatch/gallery-hud.jpg)
 
 ## US voice pack
 
@@ -75,7 +106,7 @@ If the runner doesn't expose the language or returns an unknown ID, the service 
 
 ## Experimental: TOTO spawner
 
-The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.5.0/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
+The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.6.0/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
 
 ## Uninstall
 
