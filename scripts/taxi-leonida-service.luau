@@ -1,6 +1,13 @@
 -- Taxi Leonida: Service, VISE v0.5.2 / GTA VI 1.0.2.1 / mode histoire.
 -- Set to a locale code (for example "fr" or "ja") if your runner reports the wrong language.
 local LANGUAGE_OVERRIDE="auto"
+-- Optional profile settings. Edit with the game closed.
+local CAREER_PROFILE="default" -- "default" or "secondary" (both pay the same GTA wallet)
+local TEST_MODE=false -- true: temporary career, no taxi save or wallet writes
+local TEST_RANK=0 -- TEST only: 0 = progression, 1-5 = fixed tier, direct first fare
+local RESET_CAREER=false -- true: prompt on first T; press T again within 4s to confirm
+local RESET_ID=1 -- one use per profile and story save; increase for another reset
+
 local VOICE_VOLUME=0.75 -- 0 = mute, 1 = full volume
 local DISPATCH_RADIO=true
 local N=vise.native
@@ -855,7 +862,11 @@ end
 local REQUIRE_TAXI_LIGHT=false -- true : exige que le jeu signale le panneau taxi allumé
 local PICKUP_MIN_DISTANCE=100 -- laisse de la distance entre le taxi et le client à la création
 local WALLET,ROOFLIGHT=0x96F2DE61,0x5D24F2B3
-local SAVE="Taxi Leonida Service v1"
+local validProfile=CAREER_PROFILE=="default" or CAREER_PROFILE=="secondary"
+local SAVE=if CAREER_PROFILE=="secondary" then "Taxi Leonida Secondary v1" else "Taxi Leonida Service v1"
+local badge=if TEST_MODE then "TEST" elseif CAREER_PROFILE=="secondary" then "TAXI 2" else "TAXI"
+local resetPending,resetTime=false,0
+local resetEnabled=RESET_CAREER==true and not TEST_MODE
 local ZERO=string.rep("\0",16)
 local modes={
  {at=0,name="tier_local",pickup=180,leg=420,stops=1,pace=10,grace=52,minimum=42,base=35},
@@ -970,6 +981,7 @@ end
 local generation,profile=nil,decode(nil)
 local session,report,dirty=nil,nil,false
 local function save()
+ if TEST_MODE then return end
  dirty=true
  if generation and vise.gameui and vise.gameui.save_set then
   local ok,result=pcall(vise.gameui.save_set,SAVE,generation,encode(profile))
@@ -1011,7 +1023,7 @@ local function resetMeter(t)
  local i=math.random(1,#t.bag)
  if #t.bag>1 and t.bag[i]==(t.person or profile.last) then i=i%#t.bag+1 end
  t.person=table.remove(t.bag,i);t.mult=multiplier(profile.streak+1)
- t.meters=0;t.billable=0;t.elapsed=0;t.budget=0;t.hit=false;t.jerk=false
+ t.meters=0;t.billable=0;t.elapsed=0;t.budget=0;t.hit=false;t.jerk=false;t.damageLoss=0;t.damageFor=0
  t.anchor=nil;t.result=nil;t.arrived=false;t.parking=nil;t.quote=nil;t.used=0
 end
 local function openLeg(t,at,dest)
@@ -1169,7 +1181,8 @@ local function loadProfile()
  if generation~=g then
   if session then endShift(tr("save_loaded")) end
   report=nil
-  local nextProfile=decode(data)
+  resetPending=false
+  local nextProfile=decode(if TEST_MODE then nil else data)
   if not nextProfile then vise.log("[taxi] Unknown career payload; refusing overwrite");return false end
   generation=g;profile=nextProfile;dirty=false
  end
@@ -1199,14 +1212,16 @@ end
 local function nextContract(t,origin)
  local rank=1
  for i,m in ipairs(modes) do if profile.done>=m.at then rank=i end end
+ local forced=TEST_MODE and modes[TEST_RANK]~=nil
+ if forced then rank=TEST_RANK end
  resetMeter(t)
- t.kind=assignment(rank,profile.done);t.changed=false;t.attempted=false;t.extra=0;t.deadline=nil
+ if forced and profile.done==0 then t.band=1 end
+ t.kind=if forced and profile.done==0 then 0 else assignment(rank,profile.done);t.changed=false;t.attempted=false;t.extra=0;t.deadline=nil
  t.level=table.clone(modes[rank]); t.rank=rank
  if t.kind~=1 then t.level.stops=1;if rank==4 then t.level.name="tier_express" end end
  local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
  if not checked or active~=false then
-  hint(tr("gps_conflict",KEY))
-  return false
+  return false,tr("gps_conflict",KEY)
  end
  local a,heading=point(origin,t.level.pickup,t.previous,PICKUP_MIN_DISTANCE)
  if not a then return false end
@@ -1235,16 +1250,6 @@ local function closest(a,r)
   local p=buffer.readstring(pedBuf,0,16); if valid(p) then return p end
  end
 end
-local function curb(t)
- local h=t.heading; if type(h)~="number" or math.abs(h)>7 then h=0 end
- for _,side in ipairs({1,-1}) do
-  local x,y=t.pick.x+math.cos(h)*side*6,t.pick.y+math.sin(h)*side*6
-  if n("PATH::GET_SAFE_COORD_FOR_PED","v3,b,buf,i32->b",x,y,t.pick.z,true,safeBuf,0) then
-   local a=fromBuf(safeBuf)
-   if a and distance(a,t.pick)<=17 and math.abs(a.z-t.pick.z)<=3 and not closest(a,8) then return a,h end
-  end
- end
-end
 local function findSeat(t,avoid)
  local count=n("VEHICLE::GET_VEHICLE_MODEL_NUMBER_OF_SEATS","u64->i32",t.model)
  if type(count)~="number" or count<2 then return nil end
@@ -1252,7 +1257,8 @@ local function findSeat(t,avoid)
 end
 local edgeBuf,edgeHeading=buffer.create(16),buffer.create(16)
 -- Rotate distance bands and headings, but never bypass roadside or pedestrian checks.
-local lengths={{430,850,570,1200},{680,1550,450,2050},{1250,2400,700,3200},{900,2650,550,3800},{1550,4200,850,5500}}
+local floors={300,550,900,1200,1800}
+local lengths={{460,950,680,1400},{780,1700,1200,2300},{1250,2500,1750,3300},{1550,2900,2100,4100},{2200,4200,3000,5500}}
 local function chooseLeg(t)
  if t.kind==1 and t.stage==0 then return math.random(170,320) end
  if t.kind==5 and t.stage==1 then return t.level.leg end
@@ -1273,8 +1279,52 @@ local function limit(t,at,dest)
  local d=distance(at,dest)
  return math.max(32,(d+math.max(0,d-650)*.42)/t.level.pace+t.level.grace)
 end
+-- Prefer a measured shoulder. Only estimate the offset if no edge was returned.
+local function shoulder(road,h,estimated,origin)
+ if type(h)~="number" or not (math.abs(h)<7) then return end
+ local dx,dy=math.cos(h),math.sin(h)
+ local measured=false
+ for pass=1,(if estimated then 2 else 1) do
+  if pass==2 and measured then break end
+  for _,sign in ipairs({1,-1}) do
+   local edge
+   if pass==1 then
+    local ok,yes=optional("PATH::_GET_POSITION_BY_SIDE_OF_ROAD_USING_HEADING","v3,f32,buf,buf->b",road.x,road.y,road.z,h+(if sign==1 then 0 else math.pi),edgeBuf,edgeHeading)
+    if ok and yes then edge=fromBuf(edgeBuf);if edge and math.abs(edge.z-road.z)>=2 then measured=true end end
+   else edge=xyz(road.x+sign*dx*5,road.y+sign*dy*5,road.z) end
+   if edge and math.abs(edge.z-road.z)<2 and distance(road,edge)<=14 then
+    local lateral=(edge.x-road.x)*dx+(edge.y-road.y)*dy
+    if math.abs(lateral)>=2.5 then
+     measured=true
+     local away=if lateral>0 then 1.35 else -1.35
+     local spot=xyz(edge.x+away*dx,edge.y+away*dy,edge.z)
+     if not origin or (distance(origin,edge)>=PICKUP_MIN_DISTANCE and distance(origin,spot)>=PICKUP_MIN_DISTANCE and not closest(spot,8)) then
+      return edge,lateral,spot,if pass==1 then "road-edge" else "estimated-edge"
+     end
+    end
+   end
+  end
+ end
+end
+local function curb(t,at)
+ local h=t.heading
+ if type(h)~="number" or not (math.abs(h)<7) then return end
+ for _,side in ipairs({1,-1}) do
+  local x,y=t.pick.x+math.cos(h)*side*6,t.pick.y+math.sin(h)*side*6
+  if n("PATH::GET_SAFE_COORD_FOR_PED","v3,b,buf,i32->b",x,y,t.pick.z,true,safeBuf,0) then
+   local a=fromBuf(safeBuf)
+   if a and distance(a,t.pick)<=17 and math.abs(a.z-t.pick.z)<=3 and distance(at,a)>=PICKUP_MIN_DISTANCE and not closest(a,8) then return a,h end
+  end
+ end
+ local edge,_,spot,kind=shoulder(t.pick,h,t.siteTries>=2,at)
+ if edge then
+  t.pick=edge
+  vise.log(string.format("[taxi] pickup fallback %s %.0fm site=%d",kind,distance(at,edge),t.siteTries+1))
+  return spot,h
+ end
+end
 local function dropoff(at,t,scale,home)
- for probe=1,3 do
+ for probe=1,(if home then 1 else 3) do
   local road,heading
   if home then road,heading=t.pick,t.heading else
    local radius=math.max(280,(t.radius or t.level.leg)*scale)
@@ -1308,10 +1358,67 @@ local function startPlan(t)
  t.radius=chooseLeg(t);t.direction=if t.bearing then math.random(60,145)*math.pi/180*(math.random(2)==1 and 1 or -1) else math.random()*math.pi*2
  t.routeTries=0;t.dropPlan=nil;t.planPoll=0
 end
+-- A distant vehicle node does not require streamed pedestrian data.
+local function roadPlan(t,origin,requested)
+ local minimum=floors[t.rank]
+ local floor=math.max(minimum,requested*.75)
+ local angle=(t.bearing or 0)+t.direction+(t.routeTries-1)*.93
+ local road,h=point(origin,requested,t.previous,floor+32,angle)
+ if not road or math.abs(h)>=7 or recent(t,road) or distance(road,origin)>requested*1.15 then return nil end
+ return {origin=origin,road=road,at=road,heading=h,stamp=t.time,pending=true,requested=requested,minimum=floor,tries=0,poll=0}
+end
 local function probePlan(t,at)
  t.routeTries+=1
- local dest,road,lateral,heading,walk=dropoff(at,t,math.max(.06,.68^math.floor((t.routeTries-1)/3)),t.kind==5 and t.stage==1)
- if dest then t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading,walk=walk,origin=at,stamp=t.time} end
+ if t.kind==1 and t.stage==0 then
+  -- The friend must be physically present before publishing this marker.
+  local dest,road,lateral,heading,walk=dropoff(at,t,1,false)
+  if dest then t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading,walk=walk,origin=at,stamp=t.time} end
+ else
+  t.dropPlan=roadPlan(t,at,t.radius)
+ end
+end
+local function logRange(t,p,status)
+ vise.log(string.format("[taxi] range rank=%d leg=%d %s requested=%.0fm selected=%.0fm min=%.0fm probes=%d",t.rank,t.stage,status,p.requested or t.radius,distance(p.origin,p.at),p.minimum or 0,p.tries or t.routeTries))
+end
+local function refine(t,at)
+ local p=t.dropPlan
+ if not p.pending then return true end
+ local gap=distance(at,p.road)
+ if gap>210 then p.nearSince=nil;return false end
+ if t.time<p.poll then return false end
+ p.poll=t.time+.28;p.tries+=1
+ local q,h=p.road,p.heading
+ if p.tries%3~=1 then
+  local r=if p.tries<6 then 28 elseif p.tries<12 then 50 else 78
+  q,h=point(p.road,r,nil,10,p.tries*2.39996)
+ end
+ if q and distance(q,p.road)<=90 and distance(at,q)<=225 and math.abs(q.z-p.road.z)<7 then
+  local edge,road,lateral,heading,walk=dropoff(at,{pick=q,heading=h},1,true)
+  local fallback
+  if not edge and (gap<=65 or p.tries>=3) then
+   edge,lateral,walk,fallback=shoulder(q,h,gap<=35 or p.tries>=6,nil)
+   road,heading=q,h
+  end
+  if edge and distance(edge,p.origin)>=p.minimum and distance(edge,p.road)<=95 then
+   if not gps(edge) then retry(t,tr("route_blocked"),false);return false end
+   local diff=distance(p.origin,edge)-t.direct
+   t.rawDistance+=diff;t.direct+=diff;t.closest=math.clamp(t.closest+diff,0,t.direct)
+   local extra=math.max(0,limit(t,p.origin,edge)-t.max)
+   t.max+=extra;t.budget+=extra
+   if t.deadline then t.deadline+=math.floor(extra*.72) end
+   t.target=edge;t.hold=0;t.recent[#t.recent]=edge
+   p.pending=false;p.at=edge;p.road=road;p.lateral=lateral;p.heading=heading;p.walk=walk
+   logRange(t,p,fallback or "final");return true
+  end
+ end
+ if gap<=85 then
+  p.nearSince=p.nearSince or t.time
+  if t.time-p.nearSince>=10 then
+   -- Keep the existing road marker. Do not cancel for missing pedestrian data.
+   p.nearSince=t.time;logRange(t,p,"edge-retry")
+  end
+ else p.nearSince=nil end
+ return false
 end
 local function routing(t)
  if t.phase~="board" or (t.dropPlan and (distance(t.carPos,t.dropPlan.origin)>10 or t.time-t.dropPlan.stamp>8)) then startPlan(t) end
@@ -1375,7 +1482,8 @@ local function depart(t,at)
  end
  if not gps(dest) then return end
  vise.log(string.format("[taxi] GPS routing %.3f s after confirmation, probes=%d",t.time,t.routeTries))
- t.curbGrace=false;t.stage+=1;t.target=dest;t.previous=at;t.time=0;t.hold=0;t.lastSample=nil;t.grace=1.5;t.routeWarned=false
+ t.curbGrace=false;t.stage+=1;t.target=dest;t.previous=at;t.time=0;t.hold=0;t.lastSample=nil;t.sample=0;t.grace=3;t.routeWarned=false
+ t.dropPlan.origin=at;logRange(t,t.dropPlan,if t.dropPlan.pending then "road" else "friend")
  t.rawDistance+=distance(at,dest)
  t.max=limit(t,at,dest);remember(t,at,dest)
  openLeg(t,at,dest);quote(t)
@@ -1417,9 +1525,15 @@ local function relocate(t,at,why)
  end
  t.siteTries+=1
  vise.log(string.format("[taxi] pickup site %d/6: %s",t.siteTries,why))
- if t.siteTries>=6 then pickupFailure(t,tr(why));return end
+ if t.siteTries>=6 then
+  if why=="no_sidewalk" or why=="pickup_occupied" or why=="too_close" then
+   vise.log("[taxi] pickup sites exhausted; keeping shift active")
+   retry(t,tr(why),false);return
+  end
+  pickupFailure(t,tr(why));return
+ end
  t.phase="prepare";t.time=0;t.max=12;t.poll=.45;t.queueRetries=0
- local nextPos,h=point(at,t.level.pickup,t.pick,PICKUP_MIN_DISTANCE)
+ local nextPos,h=point(at,math.max(155,t.level.pickup*(.78^t.siteTries)),t.pick,PICKUP_MIN_DISTANCE)
  if nextPos then t.pick,t.heading=nextPos,h end
 end
 local function riderSeat(t)
@@ -1469,6 +1583,9 @@ local function pay(t)
  t.paid=true
  local q=t.quote
  local reward,tip=q.cash,q.tip
+ if TEST_MODE then
+  settle(t,q);retry(t,"TEST  +$"..reward,false);return
+ end
  local ok,balance=optional("VISE::_ADD_CASH","u32,i64->i64",WALLET,reward)
  local amount=ok and tonumber(balance)
  if not amount or amount<0 then endShift(tr("payment_unconfirmed")); return end
@@ -1486,21 +1603,24 @@ local function start(p,at)
  if REQUIRE_TAXI_LIGHT and not roof then hint(tr("rooflight")); return end
  local missing={}
  if N.resolve then
-  if not N.resolve("VISE::_ADD_CASH") then table.insert(missing,"VISE::_ADD_CASH") end
+  if not TEST_MODE and not N.resolve("VISE::_ADD_CASH") then table.insert(missing,"VISE::_ADD_CASH") end
   if not N.resolve("VISE::_CREATE_PED") then table.insert(missing,"VISE::_CREATE_PED") end
  end
  if #missing>0 then
    hint(tr("missing_bridge",table.concat(missing,", ")))
   return
  end
- local ok,cash=optional("VISE::_ADD_CASH","u32,i64->i64",WALLET,0)
- -- Empty wallets may lack a cash item. A positive fare can create it via VISE.
- if not ok or not tonumber(cash) or tonumber(cash)<-1 then hint(tr("wallet_unavailable")); return end
- if tonumber(cash)==-1 then vise.log("[taxi-leonida-service] Wallet empty or unavailable; credit only at drop-off.") end
+ if not TEST_MODE then
+  local ok,cash=optional("VISE::_ADD_CASH","u32,i64->i64",WALLET,0)
+  -- Empty wallets may lack a cash item. A positive fare can create it via VISE.
+  if not ok or not tonumber(cash) or tonumber(cash)<-1 then hint(tr("wallet_unavailable")); return end
+  if tonumber(cash)==-1 then vise.log("[taxi-leonida-service] Wallet empty or unavailable; credit only at drop-off.") end
+ end
  report=nil
  session={shift=newShift(),p=p,v=v,model=m,phase="dispatch",time=0,max=0,previous=nil}
  if not roof then vise.log("[taxi-leonida-service] Panneau taxi non signalé : châssis compatible accepté.") end
- if not nextContract(session,at) then endShift(tr("no_pickup")) end
+ local started,reason=nextContract(session,at)
+ if not started then endShift(reason or tr("no_pickup")) end
 end
 local stops={
  fr={"Appel privé","Vérification d’adresse","Attends ici","Retour du client","Attente"},
@@ -1516,17 +1636,63 @@ local stops={
 }
 stops["es-MX"]=stops["es-ES"]
 local function stopText() return stops[activeLocale] or stops.en end
+-- Never perform a reset during boot, a generation switch, or a test session.
+local function handleReset()
+ if not resetEnabled then return false end
+ local fr=activeLocale=="fr"
+ local function cancel(msg)
+  resetEnabled=false;resetPending=false;hint(msg);return true
+ end
+ if type(RESET_ID)~="number" or RESET_ID%1~=0 or RESET_ID<1 or RESET_ID>9999 or dirty then
+  return cancel("RESET: invalid ID / unsaved stats")
+ end
+ local backup="Taxi Backup "..CAREER_PROFILE.." "..RESET_ID
+ local ok,g,old,status=pcall(vise.gameui.save_get,backup)
+ if not ok or g~=generation or status=="not_read" then return cancel("RESET: backup unavailable") end
+ if old~=nil and old~="" then resetEnabled=false;resetPending=false;return false end
+ if not resetPending then
+  resetPending=true;resetTime=4
+  hint((if fr then "Remise à zéro : " else "Reset: ")..CAREER_PROFILE.." ("..profile.done..") "..(if fr then "[T] confirmer sous 4 s" else "[T] confirm within 4s"))
+  return true
+ end
+ local before=encode(profile)
+ local copied,result=pcall(vise.gameui.save_set,backup,generation,before)
+ if not copied or result~=true then return cancel("RESET: backup failed") end
+ local fresh=decode(nil)
+ local wrote,success=pcall(vise.gameui.save_set,SAVE,generation,encode(fresh))
+ if not wrote or success~=true then return cancel("RESET: save failed") end
+ profile=fresh
+ return cancel(if fr then "Carrière réinitialisée. [T] Démarrer" else "Career reset. [T] Start")
+end
 local function tick(dt)
  local key=vise.input.just_pressed(KEY)
+ if not validProfile or type(TEST_MODE)~="boolean" then
+  if key then hint("Check CAREER_PROFILE / TEST_MODE") end
+  return
+ end
+ if resetPending then
+  resetTime-=dt
+  if resetTime<=0 then resetPending=false;resetEnabled=false end
+ end
  if report then
   report.left-=dt
   if report.left<=0 or key then report=nil end
  end
  if not key and not session and not report then return end
- if not loadProfile() then if key then hint(tr("save_loading")) end; return end
+ if not loadProfile() then resetPending=false;if key then hint(tr("save_loading")) end; return end
  if vise.gameui and vise.gameui.mission_flag then
   local ok,story=pcall(vise.gameui.mission_flag)
-  if ok and story==true then report=nil;if session then endShift(tr("story_started")) elseif key then hint(tr("free_roam")) end; return end
+  if ok and story==true then
+   resetPending=false;report=nil
+   if not session then if key then hint(tr("free_roam")) end;return end
+   if not session.storyFor then vise.log("[taxi] story flag pending: "..session.phase) end
+   session.storyFor=(session.storyFor or 0)+dt
+   if session.storyFor>=1.5 then vise.log("[taxi] story flag confirmed");endShift(tr("story_started")) end
+   return -- suspend passenger tasks and fare clock until confirmed or cleared
+  elseif session and session.storyFor then
+   vise.log(string.format("[taxi] story flag cleared after %.2fs",session.storyFor))
+   session.storyFor=nil;session.lastSample=nil;session.sample=0
+  end
  end
  if key and session then
   local shift=session.shift
@@ -1536,7 +1702,10 @@ local function tick(dt)
  if report then return end
  local p=n("PLAYER::GET_PLAYER_PED","i32->h",0)
  local at=alive(p) and pos(p) or nil
- if key then start(at and p,at); return end
+ if key then
+  if not handleReset() then start(at and p,at) end
+  return
+ end
  local t=session
  if not t then return end
  t.shift.age+=dt
@@ -1551,7 +1720,7 @@ local function tick(dt)
  local v=t.v; local k=speed(v); at=pos(v) or at;t.carPos=at
  t.time+=dt
  if t.phase=="dispatch" then
-  if t.time>=t.max then t.paid=false;if not nextContract(t,at) then endShift(tr("no_route")) end end; return
+  if t.time>=t.max then t.paid=false;local started,reason=nextContract(t,at);if not started then endShift(reason or tr("no_route")) end end; return
  end
  if t.phase=="board" then
   if not alive(t.rider) then vise.log("[taxi] rider unavailable during boarding");pickupFailure(t,tr("npc_gone"));return end
@@ -1594,13 +1763,15 @@ local function tick(dt)
   if t.phase=="exit" then retry(t,tr("timeout"),false)
   elseif t.phase=="model" then requestClient(t,"previous model timed out")
   elseif t.phase=="spawn" then pickupFailure(t,tr("spawn_missing"))
-  elseif t.phase=="routing" then retry(t,if t.routeWarned then tr("route_blocked") else tr("no_curb"),false)
+  elseif t.phase=="routing" then
+   if not t.dropPlan then vise.log(string.format("[taxi] range rank=%d requested=%.0fm selected=none probes=%d",t.rank,t.radius,t.routeTries)) end
+   retry(t,if t.routeWarned then tr("route_blocked") else tr("no_curb"),false)
   else retry(t,tr("timeout"),true) end
   return
  end
  if t.phase=="prepare" then
   if t.time<t.poll then return end
-  local spawn,head=curb(t)
+  local spawn,head=curb(t,at)
   if not spawn then relocate(t,at,"no_sidewalk");return end
   t.templates=table.clone(CLIENTS);t.templateTry=0
   for j=#t.templates,2,-1 do
@@ -1669,14 +1840,28 @@ local function tick(dt)
   if t.friend and t.stage==1 and not alive(t.friend) then retry(t,tr("npc_gone"),false);return end
   track(t,at,k,dt)
   local health=n("VEHICLE::GET_VEHICLE_BODY_HEALTH","h->f32",v)
-  if health<=0.12 then endShift(tr("damage"));return end
-  if health<t.health-0.007 then t.hit=true;t.comfort-=math.min(40,(t.health-health)*(if t.person==4 then 165 else 125));t.health=health end
-  local rawVx,rawVy=n("ENTITY::GET_ENTITY_VELOCITY","h,i32->v3",v,-1)
-  t.sample=(t.sample or 0)+dt;t.grace=math.max(0,t.grace-dt)
-  if t.sample>=0.28 and type(rawVx)=="number" and type(rawVy)=="number" then
-   local cur=xyz(rawVx,rawVy,0)
-   if t.lastSample and t.grace<=0 and distance(cur,t.lastSample)/t.sample>(t.rank>=4 and 11 or 15) and k>5 then t.jerk=true;t.comfort-=(if t.person==3 or t.person==9 then 5 elseif t.rank>=4 then 3 else 2);t.grace=1.2 end
-   t.lastSample=cur;t.sample=0
+  -- Body health may be exposed in normalized units or thousandths.
+  local scale=if t.health>1.5 then 1000 else 1
+  local drop=(t.health-health)/scale
+  if drop>=.02 or health/scale<=.12 then
+   t.damageFor+=dt
+   if t.damageFor>=.35 then
+    if health/scale<=.12 then vise.log("[taxi] critical body health: "..health);endShift(tr("damage"));return end
+    local loss=math.min(40,drop*(if t.person==4 then 110 else 90))
+    t.hit=true;t.damageLoss+=loss;t.comfort=math.max(0,t.comfort-loss)
+    vise.log(string.format("[taxi] damage %.4f -> %.4f loss=%.1f damageTotal=%.1f comfort=%.1f",t.health,health,loss,t.damageLoss,t.comfort))
+    t.health=health;t.damageFor=0
+   end
+  else t.damageFor=0 end
+  -- Compare speed, not velocity vectors: a bend is not a hard stop.
+  t.sample+=dt;t.grace=math.max(0,t.grace-dt)
+  if t.sample>=.35 then
+   if t.lastSample and t.grace<=0 and t.lastSample>=12 and t.lastSample-k>=5 and (t.lastSample-k)/t.sample>=12 and drop<.02 then
+    local loss=if t.person==3 or t.person==9 then 3 else 2
+    t.jerk=true;t.comfort=math.max(0,t.comfort-loss);t.grace=4
+    vise.log(string.format("[taxi] hard brake %.1f -> %.1f m/s over %.2fs comfort=%.1f",t.lastSample,k,t.sample,t.comfort))
+   end
+   t.lastSample=k;t.sample=0
   end
   quote(t)
   local pref=goals[t.person]
@@ -1687,20 +1872,22 @@ local function tick(dt)
   elseif not t.chatted and not t.warned and not t.rushed and t.person~=6 and t.person~=10 and t.time>(if t.person==1 or t.person==7 then 7 else 12) and distance(at,t.target)>120 then
    t.chatted=true;speak(t,"chat",false)
   end
-  if t.comfort<t.level.minimum then retry(t,tr("rough_drive"),true);return end
+  if t.damageLoss>100-t.level.minimum then vise.log(string.format("[taxi] cancelled: damage loss %.1f threshold %d",t.damageLoss,100-t.level.minimum));retry(t,tr("rough_drive"),true);return end
   if t.kind==3 and t.stage==t.level.stops and not t.attempted and distance(at,t.target)<=125 then
    t.attempted=true
-   local dest,road,lateral,heading=dropoff(at,t,.85)
+   local alternate=roadPlan(t,at,math.max(floors[t.rank]+220,t.radius*.85))
+   local dest=alternate and alternate.at
    if dest and distance(dest,t.target)>120 and distance(at,dest)>100 then
     if not gps(dest) then retry(t,tr("route_blocked"),false);return end
     t.rawDistance+=distance(at,dest)-distance(at,t.target)
-    t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading};t.target=dest
+    t.dropPlan=alternate;t.target=dest;logRange(t,alternate,"redirect")
     t.budget-=math.max(0,t.max-t.time)
     t.max=limit(t,at,dest);remember(t,at,dest);t.time=0;t.hold=0
     openLeg(t,at,dest)
     t.changed=true;t.extra=35;quote(t);hint(trip()[3].."   +$35");return
    end
   end
+  if not refine(t,at) then return end
   local plan=t.dropPlan
   local progress=((at.x-plan.road.x)*math.cos(plan.heading)+(at.y-plan.road.y)*math.sin(plan.heading))/plan.lateral
   t.hold=if distance(at,t.target)<=5 and progress>=0.5 and k<1 then t.hold+dt else 0
@@ -1842,7 +2029,7 @@ local function drawPanel()
   pair(316,wds[23],"$"..profile.tips)
   pair(342,wds[21],"$"..profile.earned,mint)
   pair(368,wds[24].." "..lv,profile.xp..(if lv<50 then " / "..threshold(lv+1) else "").." XP",gold)
-  pair(394,if dirty then wds[25] else "TAXI  /  LEONIDA","[T]   "..math.ceil(r.left).." s",if dirty then red else dim)
+  pair(394,if dirty then wds[25] else badge.."  /  LEONIDA","[T]   "..math.ceil(r.left).." s",if dirty then red else dim)
   hudAge=0;return
  end
  local base=if t and t.person then 279*s elseif t then 155*s else 0
@@ -1851,8 +2038,8 @@ local function drawPanel()
  if t then
   local action,clock,dist,sec,index,l=state(t)
   local tint=if index==7 then mint elseif sec and sec<=10 then red elseif sec and sec<=20 then gold else white
-  local title="TAXI  /  "..tr(t.level.name).."  "..t.rank.."/5"
-  if ui.measure_text(title)+ui.measure_text("["..KEY.."] "..l[11])+pad>inner then title="TAXI  /  "..t.rank.."/5" end
+  local title=badge.."  /  "..tr(t.level.name).."  "..t.rank.."/5"
+  if ui.measure_text(title)+ui.measure_text("["..KEY.."] "..l[11])+pad>inner then title=badge.."  /  "..t.rank.."/5" end
   text(pad,10*s,title,gold)
   text(width-pad,10*s,"["..KEY.."] "..l[11],dim,true)
   local a=pad
@@ -1930,6 +2117,7 @@ local function updateDisplay(dt)
   if flashTime>0 then text..="\n"..flash end
  end
  if report then text=words()[16].."  $"..report.earned.."  +"..report.xp.." XP  "..rating(profile).."  "..words()[24].." "..level(profile.xp) end
+ if text and badge~="TAXI" then text=badge.." | "..text end
  if text~=lastDisplay then
   lastDisplay=text;objective(text)
   if text and objId==0 and flashTime>0 and flash~=lastNotice and vise.gameui and vise.gameui.notice then
@@ -1961,4 +2149,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] Career v1.6.1 / Model retry / Locale hash / T")
+vise.log("[taxi-leonida-service] Career v1.6.2 / Roadside / T: "..badge)

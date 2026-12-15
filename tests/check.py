@@ -45,6 +45,20 @@ def main():
                 if clips != assets or len(clips) != 124:
                     raise ValueError(f'Audio mismatch: {clips ^ assets}')
                 print(f'All {len(clips)} voices and lines resolved; 13 UI locales checked.')
+                normal = script.read_text(encoding='utf-8')
+                for expected in ('local TEST_MODE=false', 'local TEST_RANK=0',
+                                 'local RESET_CAREER=false', 'local CAREER_PROFILE="default"'):
+                    if normal.count(expected) != 1:
+                        raise ValueError(f'Unexpected release setting: {expected}')
+                vip = normal.replace('local TEST_MODE=false', 'local TEST_MODE=true').replace(
+                    'local TEST_RANK=0', 'local TEST_RANK=5')
+                setup = template.split('press();frozen=true;go(900)', 1)[0]
+                for kind, blocked in [('road-edge', 'false'), ('estimated-edge', 'true')]:
+                    case = (ROOT / 'tests/taxi-roadside.txt').read_text(encoding='utf-8')
+                    smoke.write_text(setup.replace('-- MOD HERE', vip) + case.replace(
+                        'BLOCKED', blocked).replace('KIND', kind), encoding='utf-8')
+                    subprocess.check_output([os.environ.get('LUAU', 'luau'), str(smoke)], encoding='utf-8')
+                    print(f'VIP without sidewalks: {kind}, exit and isolated wallet OK')
 
 
 if __name__ == '__main__':
