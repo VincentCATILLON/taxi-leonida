@@ -16,11 +16,23 @@ portwatch-verify-qfqzg5b4azvp
 ## Install and play
 
 1. Download and extract [Taxi-Leonida-v1.6.2.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.6.2/Taxi-Leonida-v1.6.2.zip). Back up your save before upgrading.
-2. With the game closed, copy **both** `taxi-leonida-service.luau` and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods.
+2. With the game closed, copy `taxi-leonida-service.luau`, `lib/taxi_leonida_config.luau` (preserve the `lib/` subfolder) and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods.
 3. In free roam, get into the driver's seat of an existing **Stanier G2** or **Sojourn** and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
 4. Follow the GPS to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
 
 The five tiers add longer routes, tighter timing and multi-stop fares. The service uses the game's standard waypoint and will not replace your own: clear a manual waypoint before starting. Drop-offs look for a usable roadside stop with pedestrian access; they do not target specific building entrances.
+
+## Driving difficulty
+
+With the game closed, edit `scripts/lib/taxi_leonida_config.luau`. Change `difficulty = "normal"` to `difficulty = "hard"` for 15% less driving time, for example. Keep the quotes. Restart the game and look for `[taxi] Driving timer` in `vise.log`.
+
+- `easy`: 120% of normal time
+- `normal`: 100% (default, unchanged)
+- `hard`: 85%
+- `expert`: 70%
+- `custom`: set `custom_percent` between 50 and 150 (80 means 20% less time).
+
+This changes the driving budget for each leg, including reroutes. Rush deadlines are derived from that budget. Pickup and boarding timers, fare rates and career tiers are unchanged. Missing or invalid settings fall back to normal. Keep your customized file on future upgrades.
 
 ## v1.6.2 — Roadside Pickup & Longer Fares
 

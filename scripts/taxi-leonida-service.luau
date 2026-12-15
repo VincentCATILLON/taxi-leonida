@@ -11,6 +11,18 @@ local RESET_ID=1 -- one use per profile and story save; increase for another res
 local VOICE_VOLUME=0.75 -- 0 = mute, 1 = full volume
 local DISPATCH_RADIO=true
 local N=vise.native
+local function readTimer(loader)
+ local ok,settings=pcall(loader,"taxi_leonida_config")
+ if ok and type(settings)=="table" and type(settings.difficulty)=="string" then
+  local mode=string.lower(settings.difficulty)
+  local percent=({easy=120,normal=100,hard=85,expert=70})[mode]
+  if mode=="custom" then percent=settings.custom_percent end
+  if type(percent)=="number" and percent>=50 and percent<=150 then return percent,mode end
+ end
+ return 100,"normal (config missing or invalid)"
+end
+local timerPercent,timerMode=readTimer(require)
+vise.log(string.format("[taxi] Driving timer: %s (%.1f%%)",timerMode,timerPercent))
 local KEY="T"
 local messages={
  ["fr"]={
@@ -1277,7 +1289,8 @@ local function remember(t,at,dest)
 end
 local function limit(t,at,dest)
  local d=distance(at,dest)
- return math.max(32,(d+math.max(0,d-650)*.42)/t.level.pace+t.level.grace)
+ local base=math.max(32,(d+math.max(0,d-650)*.42)/t.level.pace+t.level.grace)
+ return base*timerPercent/100
 end
 -- Prefer a measured shoulder. Only estimate the offset if no edge was returned.
 local function shoulder(road,h,estimated,origin)

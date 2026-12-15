@@ -101,6 +101,21 @@ vise.ui={on_hud=function(cb) hud=cb end,viewport_size=function() return width,he
  draw_rect=function(...) draw("BOX",...) end}
 local function load_mod()
 -- MOD HERE
+ do
+  local old=timerPercent
+  local trip={level={pace=10,grace=50}}
+  for mode,pct in pairs({easy=120,normal=100,hard=85,expert=70,custom=80}) do
+   timerPercent=readTimer(function(name) assert(name=="taxi_leonida_config");return {difficulty=mode,custom_percent=80} end)
+   assert(timerPercent==pct and limit(trip,xyz(0,0,0),xyz(500,0,0))==pct)
+  end
+  for _,v in ipairs({49,151,"85",0/0}) do
+   assert(readTimer(function() return {difficulty="custom",custom_percent=v} end)==100)
+  end
+  assert(readTimer(nil)==100 and readTimer(function() error("broken config") end)==100)
+  assert(readTimer(function() return {difficulty="bad"} end)==100)
+  timerPercent=old
+  print("Driving timer: 5 modes, missing, broken and invalid settings OK")
+ end
  inspect=function() return session,profile,report,dirty end
  exerciseHud=function()
   local prev=activeLocale;local old=session and session.person

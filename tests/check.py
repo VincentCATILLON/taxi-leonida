@@ -28,6 +28,11 @@ def main():
             subprocess.run([os.environ.get('LUAU_COMPILE', 'luau-compile'), str(script)],
                            stdout=subprocess.DEVNULL, check=True)
             template = (ROOT / 'tests' / mock).read_text(encoding='utf-8')
+            if source.startswith('scripts/'):
+                config = (ROOT / 'scripts/lib/taxi_leonida_config.luau').read_text(encoding='utf-8')
+                template = ('local function require(name)\n assert(name=="taxi_leonida_config")\n'
+                            + config + '\nend\n' + template)
+                template = template.replace('-- MOD HERE', '-- MOD HERE\n assert(timerMode=="normal" and timerPercent==100)')
             if template.count('-- MOD HERE') != 1:
                 raise ValueError(f'Expected one script placeholder in {mock}')
             smoke = Path(tmp) / script.name
