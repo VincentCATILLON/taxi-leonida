@@ -16,7 +16,7 @@ portwatch-verify-qfqzg5b4azvp
 ## Install and play
 
 1. Download and extract [Taxi-Leonida-v1.6.2.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.6.2/Taxi-Leonida-v1.6.2.zip). Back up your save before upgrading.
-2. With the game closed, copy `taxi-leonida-service.luau`, `lib/taxi_leonida_config.luau` (preserve the `lib/` subfolder) and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods.
+2. With the game closed, copy `taxi-leonida-service.luau`, `.data/taxi-leonida-service.json` (preserve the `.data/` subfolder) and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods.
 3. In free roam, get into the driver's seat of an existing **Stanier G2** or **Sojourn** and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
 4. Follow the GPS to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
 
@@ -24,7 +24,7 @@ The five tiers add longer routes, tighter timing and multi-stop fares. The servi
 
 ## Driving difficulty
 
-With the game closed, edit `scripts/lib/taxi_leonida_config.luau`. Change `difficulty = "normal"` to `difficulty = "hard"` for 15% less driving time, for example. Keep the quotes. Restart the game and look for `[taxi] Driving timer` in `vise.log`.
+With the game closed, edit `scripts/.data/taxi-leonida-service.json`. Change `"difficulty": "normal"` to `"difficulty": "hard"` for 15% less driving time, for example. Open in Notepad and save as UTF-8, keeping the quotes and comma. Do not rename the service: VISE matches this JSON to its script name. The previous `lib/taxi_leonida_config.luau` is no longer read; copy any custom settings manually. Restart the game and look for `[taxi] Driving timer` in `vise.log`.
 
 - `easy`: 120% of normal time
 - `normal`: 100% (default, unchanged)

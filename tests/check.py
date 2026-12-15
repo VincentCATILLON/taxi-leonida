@@ -1,6 +1,7 @@
 """Validate the scripts and run the offline Luau smoke scenarios."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -29,10 +30,12 @@ def main():
                            stdout=subprocess.DEVNULL, check=True)
             template = (ROOT / 'tests' / mock).read_text(encoding='utf-8')
             if source.startswith('scripts/'):
-                config = (ROOT / 'scripts/lib/taxi_leonida_config.luau').read_text(encoding='utf-8')
-                template = ('local function require(name)\n assert(name=="taxi_leonida_config")\n'
-                            + config + '\nend\n' + template)
-                template = template.replace('-- MOD HERE', '-- MOD HERE\n assert(timerMode=="normal" and timerPercent==100)')
+                config = json.loads((ROOT / 'scripts/.data/taxi-leonida-service.json').read_text(encoding='utf-8'))
+                if config != {"difficulty": "normal", "custom_percent": 80}:
+                    raise ValueError('Unexpected release difficulty settings')
+                storage = ('local settings={difficulty="normal",custom_percent=80}\n'
+                           'vise.storage={get=function(key) return settings[key] end}\n')
+                template = template.replace('-- MOD HERE', storage + '-- MOD HERE\n assert(timerMode=="normal" and timerPercent==100)')
             if template.count('-- MOD HERE') != 1:
                 raise ValueError(f'Expected one script placeholder in {mock}')
             smoke = Path(tmp) / script.name
