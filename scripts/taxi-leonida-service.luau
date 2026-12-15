@@ -777,6 +777,43 @@ local messages={
 -- LOCALIZATION::GET_CURRENT_LANGUAGE is present in build 1.0.2.1.
 -- Language IDs follow the Rockstar convention; runners can override them above.
 local gameLocales={[0]="en","fr","de","it","es-ES","pt-BR","pl","ru","ko","zh-TW","ja","es-MX","zh-CN"}
+-- GTA VI may return a signed JOAAT of a language code rather than an ordinal.
+local languageHashes={
+ [0x08659ED8]="en", -- en
+ [0xAA176149]="fr", -- fr
+ [0x64CB58DA]="de", -- de
+ [0x16E0B732]="it", -- it
+ [0xC15B10C4]="es-ES", -- es
+ [0xBCC4F740]="pt-BR", -- pt
+ [0x0FFE1DB5]="pl", -- pl
+ [0xCF079985]="ru", -- ru
+ [0x05EB1317]="ko", -- ko
+ [0xFD3F6CF4]="zh-TW", -- zh
+ [0x8CC421EB]="ja", -- ja
+ [0x56C83288]="es-MX", -- mx
+ [0xB5127A83]="zh-CN", -- cn
+ [0x1958C412]="pt-BR", -- br
+ [0xB2336BC5]="ko", -- kr
+ [0x463114E2]="ja", -- jp
+ [0xF35F5FE4]="zh-TW", -- tw
+ [0xB45136C5]="zh-CN", -- zh-hans
+ [0x1A5A82DA]="zh-TW", -- zh-hant
+ [0x4500CA9A]="es-ES", -- es-es
+ [0x11A1FBA3]="es-ES", -- es_es
+ [0x52EACA56]="es-ES", -- eses
+ [0x6FCDF60B]="pt-BR", -- pt-br
+ [0xCEFFB43A]="pt-BR", -- pt_br
+ [0xB93530C9]="pt-BR", -- ptbr
+ [0xC74B7D3D]="zh-TW", -- zh-tw
+ [0x61196A8B]="zh-TW", -- zh_tw
+ [0x82CEA829]="zh-TW", -- zhtw
+ [0xA39448F0]="es-MX", -- es-mx
+ [0x5A7F0530]="es-MX", -- es_mx
+ [0xB1BAA510]="es-MX", -- esmx
+ [0x137FA7AC]="zh-CN", -- zh-cn
+ [0x5E7ECB4C]="zh-CN", -- zh_cn
+ [0x3BB73FF4]="zh-CN", -- zhcn
+}
 local numericFormats={
  dropoff_instructions={"%d","%d","%.0f"},
  payment={"%d","%d","%.0f","%d","%d"},
@@ -797,7 +834,7 @@ local function refreshLanguage(dt)
    if N.resolve and not N.resolve(languageNative) then return nil end
    return N.call(languageNative,"->i32")
   end)
-  if ok and type(id)=="number" then chosen=gameLocales[id] or "en";detail=" (game ID "..tostring(id)..")" end
+  if ok and type(id)=="number" then chosen=gameLocales[id] or languageHashes[id % 4294967296] or "en";detail=" (game ID "..tostring(id)..")" end
  end
  if chosen~=activeLocale then
   activeLocale=chosen
@@ -1924,4 +1961,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] Career v1.6.0 / Model retry / T")
+vise.log("[taxi-leonida-service] Career v1.6.1 / Model retry / Locale hash / T")

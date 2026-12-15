@@ -226,10 +226,14 @@ local function load_mod()
    end
   end
  end
+ for _,id in ipairs({-1441308343,0xAA176149}) do
+  languageId=id;refreshLanguage(3);assert(activeLocale=="fr" and tr("boarding")==messages.fr.boarding and words()[16]=="Bilan du service")
+ end
+ print("French signed and unsigned language hash: boarding + career HUD OK")
  languageId=99;refreshLanguage(3);assert(activeLocale=="en")
  languageId=1;languageBroken=true;refreshLanguage(3);assert(activeLocale=="en")
  languageBroken=false;LANGUAGE_OVERRIDE="ja";refreshLanguage(3);assert(activeLocale=="ja")
- LANGUAGE_OVERRIDE="auto";refreshLanguage(3);assert(activeLocale=="fr")
+ LANGUAGE_OVERRIDE="auto";languageId=-1441308343;refreshLanguage(3);assert(activeLocale=="fr")
 end
 math.randomseed(17)
 load_mod();go(10);assert(not destination and fareCount==0)
