@@ -1,4 +1,4 @@
-# Taxi Leonida v1.6.2 — Roadside Pickup & Longer Fares
+# Taxi Leonida v1.6.3 — Calmer Passengers
 
 ![Taxi Leonida — a passenger steps out of an orange taxi](https://raw.githubusercontent.com/v3ry/taxi-leonida/main/media/portwatch/banner.png)
 
@@ -15,7 +15,7 @@ portwatch-verify-qfqzg5b4azvp
 
 ## Install and play
 
-1. Download and extract [Taxi-Leonida-v1.6.2.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.6.2/Taxi-Leonida-v1.6.2.zip). Back up your save before upgrading.
+1. Download and extract [Taxi-Leonida-v1.6.3.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.6.3/Taxi-Leonida-v1.6.3.zip). Back up your save before upgrading.
 2. With the game closed, copy `taxi-leonida-service.luau`, `.data/taxi-leonida-service.json` (preserve the `.data/` subfolder) and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods.
 3. In free roam, get into the driver's seat of an existing **Stanier G2** or **Sojourn** and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
 4. Follow the GPS to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
@@ -32,7 +32,17 @@ With the game closed, edit `scripts/.data/taxi-leonida-service.json`. Change `"d
 - `expert`: 70%
 - `custom`: set `custom_percent` between 50 and 150 (80 means 20% less time).
 
-This changes the driving budget for each leg, including reroutes. Rush deadlines are derived from that budget. Pickup and boarding timers, fare rates and career tiers are unchanged. Missing or invalid settings fall back to normal. Keep your customized file on future upgrades.
+Easy automatically calms passengers. Set `"force_calm_passengers": true` to apply this to every difficulty. False keeps the Easy-only behavior. Calming reduces ambient reactions, softens comfort penalties and allows one early reboarding attempt near pickup while stationary. Critical damage still ends the shift.
+
+Difficulty changes the driving budget for each leg, including reroutes. Rush deadlines are derived from that budget. Pickup and boarding timers, fare rates and career tiers are unchanged. Missing or invalid settings fall back to normal. Keep your customized file on future upgrades.
+
+## v1.6.3 — Calmer Passengers
+
+- Easy now reduces passenger reactions during pickup and boarding, including the second passenger. Hard braking costs one comfort point, non-critical damage penalties are halved, and the initial braking grace period is eight seconds.
+- If the passenger steps out just after boarding, the driver gets one chance to pick them up again near the original stop. Stay stationary. Critical damage still ends the shift.
+- Set `"force_calm_passengers": true` in `scripts/.data/taxi-leonida-service.json` for calmer passengers on any difficulty. Missing or false means Easy only. The default difficulty remains Normal.
+
+**Upgrade:** Close the game, back up your save, extract the installation ZIP into `vodka-win64` and keep your customized JSON. Existing career data is compatible. Only one taxi service script should be active.
 
 ## v1.6.2 — Roadside Pickup & Longer Fares
 
@@ -134,7 +144,7 @@ If the runner doesn't expose the language or returns an unknown ID, the service 
 
 ## Experimental: TOTO spawner
 
-The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.6.2/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
+The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.6.3/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
 
 ## Uninstall
 

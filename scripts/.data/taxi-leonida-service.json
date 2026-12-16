@@ -1,4 +1,5 @@
 {
   "difficulty": "normal",
-  "custom_percent": 80
+  "custom_percent": 80,
+  "force_calm_passengers": false
 }

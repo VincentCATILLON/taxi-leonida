@@ -1083,7 +1083,18 @@ local function settle(t,q)
  end
  t.result={stars=stars,xp=xp,up=level(profile.xp)>level(profile.xp-xp)}
 end
+local calmPassengers=timerMode=="easy" or (function()
+ local ok,flag=pcall(function() return vise.storage.get("force_calm_passengers") end)
+ return ok and flag==true
+end)()
+vise.log("[taxi] Calm passengers: "..tostring(calmPassengers))
+local function calmEvents(h,on)
+ if calmPassengers and valid(h) then
+  if not optional("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS","h,b->",h,on) then vise.log("[taxi] Passenger event control unavailable") end
+ end
+end
 local function unpin(h)
+ calmEvents(h,false)
  if valid(h) then local b=buffer.fromstring(h); optional("ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED","buf->",b) end
 end
 -- One automatic assignment per fare. No new input or save fields.
@@ -1240,7 +1251,7 @@ local function nextContract(t,origin)
  local a,heading=point(origin,t.level.pickup,t.previous,PICKUP_MIN_DISTANCE)
  if not a then return false end
  t.pick,t.heading,t.target=a,heading,nil
- t.seatGap=0;t.friendGap=0;t.reboarded=false;t.seatedFor=0
+ t.seatGap=0;t.friendGap=0;t.reboarded=false;t.recovering=false;t.seatedFor=0
  t.siteTries=0;t.poll=0;t.drift=0;t.queueRetries=0;t.seatRetry=false;t.curbGrace=false
  t.phase="prepare";t.time=0;t.hold=0;t.waitBonus=0;t.stage=0;t.comfort=100;t.rawDistance=0;t.seat=nil;t.lost=0;t.sample=0
  t.max=12; t.lastSample=nil; t.grace=0
@@ -1460,7 +1471,7 @@ local function prepareFriend(t)
  local f=closest(spot,4)
  if not f or f==t.p or f==t.rider or not alive(f) or model(f)~=t.friendHash then return nil end
  t.friend=f;t.friendPending=nil
- n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",f,true,true)
+ n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",f,true,true);calmEvents(f,true)
  optional("ENTITY::SET_ENTITY_VISIBLE","h,b->",f,true)
  optional("ENTITY::SET_ENTITY_ALPHA","h,i32,b->",f,255,false)
  optional("TASK::TASK_STAND_STILL","h,i32->",f,150000)
@@ -1497,7 +1508,7 @@ local function depart(t,at)
  end
  if not gps(dest) then return end
  vise.log(string.format("[taxi] GPS routing %.3f s after confirmation, probes=%d",t.time,t.routeTries))
- t.curbGrace=false;t.stage+=1;t.target=dest;t.previous=at;t.time=0;t.hold=0;t.lastSample=nil;t.sample=0;t.grace=3;t.routeWarned=false
+ t.curbGrace=false;t.stage+=1;t.target=dest;t.previous=at;t.time=0;t.hold=0;t.lastSample=nil;t.sample=0;t.grace=if calmPassengers then 8 else 3;t.routeWarned=false
  t.dropPlan.origin=at;logRange(t,t.dropPlan,if t.dropPlan.pending then "road" else "friend")
  t.rawDistance+=distance(at,dest)
  t.max=limit(t,at,dest);remember(t,at,dest)
@@ -1566,10 +1577,25 @@ local function checkPassengers(t,at,k,dt)
  local inside=live and vehicle(t.rider)==v
  if actual~=nil and live then t.seat=actual end
  if inside or (live and actual~=nil) then
+  if t.recovering then t.recovering=false;t.grace=8;t.lastSample=nil;t.anchor=at;vise.log("[taxi] passenger back on board") end
   t.seatGap=0
  else
   t.seatGap+=dt
-  if t.seatGap<2.5 then return false end
+  if calmPassengers and t.phase=="ride" and live then
+   if t.recovering then
+    if k<1 and distance(at,t.pick)<16 and t.seatGap<18 then return false end
+   elseif t.seatGap<4 then return false
+   elseif not t.reboarded and t.stage==1 and t.time<=15 and k<1 and distance(at,t.pick)<16 and not valid(vehicle(t.rider)) then
+    local near=pos(t.rider)
+    local free=findSeat(t,t.seat) or findSeat(t)
+    if near and distance(at,near)<15 and free~=nil then
+     t.reboarded=true;t.recovering=true;t.seat=free;t.seatGap=0
+     n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,free,1,0)
+     vise.log("[taxi] calm: retry after early exit");hint(tr("boarding"));return false
+    end
+   end
+  end
+  if not t.recovering and t.seatGap<2.5 then return false end
   local spot=live and pos(t.rider)
   vise.log(string.format("[taxi] rider lost phase=%s seat=%d alive=%s gap=%.1f",t.phase,t.seat,tostring(live),t.seatGap))
   if spot and not t.reboarded and t.stage==0 and t.phase=="routing" and not t.friendRequest and not t.friend and not valid(vehicle(t.rider)) and k<1 and distance(at,spot)<15 and distance(at,t.pick)<16 then
@@ -1586,7 +1612,7 @@ local function checkPassengers(t,at,k,dt)
   if alive(t.friend) and (seat(v,t.friendSeat)==t.friend or vehicle(t.friend)==v) then t.friendGap=0
   else
    t.friendGap+=dt
-   if t.friendGap>=2.5 then retry(t,tr("lost_en_route"),false) end
+   if t.friendGap>=(if calmPassengers then 4 else 2.5) then retry(t,tr("lost_en_route"),false) end
    return false
   end
  end
@@ -1755,7 +1781,7 @@ local function tick(dt)
   t.seatedFor=0
   local gap=distance(at,t.pick)
   t.drift=if k>2.5 or gap>19 then t.drift+dt else 0
-  if t.drift>=1.5 or gap>27 then
+  if t.drift>=(if calmPassengers then 3 else 1.5) or gap>27 then
    vise.log(string.format("[taxi] left pickup: %.1f m/s, %.1f m from marker",k,gap))
    retry(t,tr("board_failed"),true);return
   end
@@ -1825,7 +1851,7 @@ local function tick(dt)
   t.rider=rider;t.phase="waiting";t.time=0;t.max=math.max(45,distance(at,t.pick)/9+38);t.hold=0
   optional("ENTITY::SET_ENTITY_VISIBLE","h,b->",rider,true)
   optional("ENTITY::SET_ENTITY_ALPHA","h,i32,b->",rider,255,false)
-  n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",rider,true,true)
+  n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",rider,true,true);calmEvents(rider,true)
   optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false
   optional("TASK::TASK_STAND_STILL","h,i32->",rider,math.ceil(t.max*1000))
   if not gps(t.pick) then endShift(tr("pickup_cancelled"));return end
@@ -1863,6 +1889,7 @@ local function tick(dt)
    if t.damageFor>=.35 then
     if health/scale<=.12 then vise.log("[taxi] critical body health: "..health);endShift(tr("damage"));return end
     local loss=math.min(40,drop*(if t.person==4 then 110 else 90))
+    if calmPassengers then loss*=0.5 end
     t.hit=true;t.damageLoss+=loss;t.comfort=math.max(0,t.comfort-loss)
     vise.log(string.format("[taxi] damage %.4f -> %.4f loss=%.1f damageTotal=%.1f comfort=%.1f",t.health,health,loss,t.damageLoss,t.comfort))
     t.health=health;t.damageFor=0
@@ -1873,6 +1900,7 @@ local function tick(dt)
   if t.sample>=.35 then
    if t.lastSample and t.grace<=0 and t.lastSample>=12 and t.lastSample-k>=5 and (t.lastSample-k)/t.sample>=12 and drop<.02 then
     local loss=if t.person==3 or t.person==9 then 3 else 2
+    if calmPassengers then loss=1 end
     t.jerk=true;t.comfort=math.max(0,t.comfort-loss);t.grace=4
     vise.log(string.format("[taxi] hard brake %.1f -> %.1f m/s over %.2fs comfort=%.1f",t.lastSample,k,t.sample,t.comfort))
    end

@@ -31,7 +31,7 @@ def main():
             template = (ROOT / 'tests' / mock).read_text(encoding='utf-8')
             if source.startswith('scripts/'):
                 config = json.loads((ROOT / 'scripts/.data/taxi-leonida-service.json').read_text(encoding='utf-8'))
-                if config != {"difficulty": "normal", "custom_percent": 80}:
+                if config != {"difficulty": "normal", "custom_percent": 80, "force_calm_passengers": False}:
                     raise ValueError('Unexpected release difficulty settings')
                 storage = ('local settings={difficulty="normal",custom_percent=80}\n'
                            'vise.storage={get=function(key) return settings[key] end}\n')
