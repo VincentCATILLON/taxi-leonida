@@ -1,4 +1,4 @@
-# Taxi Leonida v1.6.3 — Calmer Passengers
+# Taxi Leonida v1.7.0 — Smart Dispatch & Navigation
 
 ![Taxi Leonida — a passenger steps out of an orange taxi](https://raw.githubusercontent.com/v3ry/taxi-leonida/main/media/portwatch/banner.png)
 
@@ -15,12 +15,23 @@ portwatch-verify-qfqzg5b4azvp
 
 ## Install and play
 
-1. Download and extract [Taxi-Leonida-v1.6.3.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.6.3/Taxi-Leonida-v1.6.3.zip). Back up your save before upgrading.
-2. With the game closed, copy `taxi-leonida-service.luau`, `.data/taxi-leonida-service.json` (preserve the `.data/` subfolder) and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods.
+1. Download and extract [Taxi-Leonida-v1.7.0.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.7.0/Taxi-Leonida-v1.7.0.zip). Back up your save before upgrading.
+2. With the game closed, copy `taxi-leonida-service.luau`, `.data/taxi-leonida-service.json` (preserve the `.data/` subfolder) and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods. On upgrade, keep your existing JSON instead of overwriting it.
 3. In free roam, get into the driver's seat of an existing **Stanier G2** or **Sojourn** and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
-4. Follow the GPS to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
+4. Follow the yellow marker to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
 
-The five tiers add longer routes, tighter timing and multi-stop fares. The service uses the game's standard waypoint and will not replace your own: clear a manual waypoint before starting. Drop-offs look for a usable roadside stop with pedestrian access; they do not target specific building entrances.
+The five tiers add longer routes, tighter timing and multi-stop fares. Drop-offs target nearby roadside stops, not building entrances.
+
+## Smart Dispatch & Navigation
+
+- Get a pickup area and an estimated distance and fare for direct trips. Dispatch continues automatically after each fare.
+- The planner considers 104 locations across six categories, weighted by in-game time. It avoids the last eight named destinations and falls back to road nodes when needed. Sampled road nodes help estimate detours, not exact driving distance.
+- Both curbs are scored. Stop near a passenger on the same side and level for walk-up boarding from up to 20 m away. A HUD pulse signals proximity; passengers are asked to walk away after drop-off.
+- **Experimental navigation:** yellow pickup and white destination markers replace personal waypoint edits. If a personal waypoint is active or its state is unknown, the taxi skips the route request. Follow the taxi marker, not your own GPS line.
+
+**Validation:** Luau compilation, VISE checks and offline simulations. Marker rendering, route behavior and pedestrian movement have not been verified in game. If navigation is unstable, close the game and restore [v1.6.3](https://github.com/v3ry/taxi-leonida/releases/tag/v1.6.3).
+
+Location data adapted from [VISE v0.5.2](https://github.com/letilav0/VISE/blob/v0.5.2/plugins/vise-menu/src/world_poi_catalog.hpp), credited there to [shyncf-source](https://github.com/shyncf-source/gta6-runtime-hashes). See `VISE-LICENSE.txt`.
 
 ## Driving difficulty
 
@@ -49,7 +60,7 @@ Difficulty changes the driving budget for each leg, including reroutes. Rush dea
 - Look for a sidewalk first, then a road edge, then an estimated shoulder if edge data is missing. Occupied pickup sites trigger another search instead of ending the shift. Estimated shoulders may still have obstacles.
 - Plan longer rides using road nodes, then refine the stop within 210 m. Four distance targets per tier, with VIP targets up to 5.5 km. Friend pickups still require a real passenger.
 - Cornering no longer counts as braking. Hard braking affects comfort and tips but cannot cancel a ride by itself. Brief mission flags suspend the fare before a confirmed mission ends the shift.
-- Show the actual GPS conflict instead of a misleading road error. Clear your personal waypoint before pressing T; independent mission routing is not enabled.
+- In v1.6.2 and v1.6.3, players had to clear their personal waypoint first. This no longer applies in v1.7.0.
 - Normal career, progression and in-game payouts enabled by default. Optional secondary profile and temporary test mode. Existing career key and save format retained.
 
 ### Optional profiles (edit only with the game closed)
@@ -144,7 +155,7 @@ If the runner doesn't expose the language or returns an unknown ID, the service 
 
 ## Experimental: TOTO spawner
 
-The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.6.3/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
+The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.7.0/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
 
 ## Uninstall
 

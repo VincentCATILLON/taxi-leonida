@@ -924,31 +924,49 @@ local function objective(text)
  local ok,id=optional("VISE::_SHOW_OBJECTIVE","buf,i32->u32",b,0)
  if ok and type(id)=="number" then objId=id end
 end
-local function gps(at)
+-- 1.7.0 preview: never write the player's waypoint, including on unload.
+local Dispatch={}
+local function gps(at,pickup)
  if ownWaypoint then
-  local ok,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
-  if ok and active then
-   local got,x,y=optional("MAP::_GET_WAYPOINT_COORDS","->v3")
-   if got and type(x)=="number" and type(y)=="number" and (x-ownWaypoint.x)^2+(y-ownWaypoint.y)^2<=9 then
-    optional("MAP::SET_WAYPOINT_OFF","->")
-   end
-  end
+  local b=buffer.create(8);buffer.writei32(b,0,ownWaypoint)
+  if not optional("MAP::REMOVE_BLIP","buf->",b) then vise.log("[taxi] marker cleanup unavailable");return false end
   ownWaypoint=nil
  end
  if not at then return true end
- -- VODKA/LARP: the dedicated VISE route faulted even though it registered at bootstrap.
+ local ok,id=optional("MAP::BLIP_ADD_FOR_COORDS","u32,v3->i32",0x1857A152,at.x,at.y,at.z)
+ if not ok or type(id)~="number" or id<=0 or id>2147483647 then vise.log("[taxi] no objective marker");return false end
+ ownWaypoint=id
+ local tint,applied=optional("MAP::_BLIP_OVERRIDE_COLOUR","i32,b,u32->b",id,true,if pickup then 0x96085F9C else 0x41DD2EAF)
+ if not tint or not applied then vise.log("[taxi] default marker colour") end
  local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
- if not checked or active~=false then
-  hint(tr("gps_conflict",KEY))
-  return false
- end
- if optional("HUD::_SET_NEW_WAYPOINT_AT_COORD","f32,f32,f32,i32->",at.x,at.y,at.z,0) then
-  ownWaypoint=at
-  vise.log("[taxi-leonida-service] GPS : repère standard posé.")
-  return true
- end
- return false
+ local route=checked and active==false and optional("MAP::_PLAYER_ADD_ROUTE_TO_BLIP","i32,i32->",0,id)
+ vise.log(string.format("[taxi] 1.7.0 marker=%d pickup=%s routeRequested=%s",id,tostring(pickup==true),tostring(route)))
+ return true
 end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 local copy={
  ["en"]={"Local", "Executive", "Senior", "Collector", "Photographer", "Critic", "Student", "Surgeon", "Musician", "Celebrity", "Comfort", "Time used", "No damage", "Stop", "Smooth ride", "Shift report", "Fares", "Riders", "Perfect", "Best streak", "Earnings", "Career", "Tip", "Level", "Not saved", "Target", "Personal best", "Failed", "Top fare"},
  ["fr"]={"Habitué", "Cadre", "Retraité", "Collectionneur", "Photographe", "Critique", "Étudiant", "Chirurgien", "Musicien", "Célébrité", "Confort", "Temps utilisé", "Sans dégâts", "Arrêt", "Sans à-coup", "Bilan du service", "Courses", "Clients", "Parfaites", "Série record", "Gains", "Carrière", "Pourboire", "Niveau", "Non enregistré", "Objectif", "Record", "Échecs", "Meilleure course"},
@@ -1244,10 +1262,10 @@ local function nextContract(t,origin)
  t.kind=if forced and profile.done==0 then 0 else assignment(rank,profile.done);t.changed=false;t.attempted=false;t.extra=0;t.deadline=nil
  t.level=table.clone(modes[rank]); t.rank=rank
  if t.kind~=1 then t.level.stops=1;if rank==4 then t.level.name="tier_express" end end
- local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
- if not checked or active~=false then
-  return false,tr("gps_conflict",KEY)
- end
+ t.walkOrigin=nil;t.signal=false;t.offer=nil;t.place=nil;t.zone=nil;t.preview=nil;t.lastMarker=nil
+
+
+
  local a,heading=point(origin,t.level.pickup,t.previous,PICKUP_MIN_DISTANCE)
  if not a then return false end
  t.pick,t.heading,t.target=a,heading,nil
@@ -1300,8 +1318,190 @@ local function remember(t,at,dest)
  t.bearing=math.atan2(dest.y-at.y,dest.x-at.x)
  vise.log(string.format("[taxi] leg %d: %.0f m direct, %.0f s, attempts=%d",t.stage,distance(at,dest),t.max,t.routeTries))
 end
+-- Geographic anchors adapted from VISE v0.5.2 world_poi_catalog.hpp (see VISE-LICENSE.txt).
+Dispatch.zones={
+ {"Ambrosia", -2677.4, 3248.9},
+ {"Balsero", -2863.7, 780.9},
+ {"Big Pine", -4700.0, -2460.5},
+ {"Capri", -6477.0, 489.9},
+ {"Capri", -4377.8, -1893.2},
+ {"Dalton Island", 1771.8, -887.5},
+ {"Downtown", 36.3, 134.9},
+ {"Draper Island", -7412.7, 5068.4},
+ {"Gellhorn", -1540.5, 1195.4},
+ {"Gloriana Key", 672.5, -1838.8},
+ {"Grayson", -7309.1, 4865.8},
+ {"Grayson", -5766.7, 6596.1},
+ {"Hamlet", -2237.9, -3328.7},
+ {"La Perle", -637.0, 1944.5},
+ {"Millport", -735.4, 6163.7},
+ {"Ocean Beach", 1419.7, 1321.0},
+ {"Port Gellhorn", -5613.1, 5045.0},
+ {"Port Gellhorn", -1540.5, 1195.4},
+ {"Salton", -1327.8, -423.7},
+ {"Vice Beach", 1352.7, 2245.7},
+ {"Vice City Airport Central", -2208.1, 149.9},
+ {"Waning Sands", -293.0, 3651.2}
+}
+Dispatch.places={
+ {"Bayside Apartment", -466.6, 1231.9, 3.8, 5},
+ {"Pegassi Residences", -28.6, -939.3, 9.7, 5},
+ {"Aleja's Cafe", -1227.1, 218.5, 1.0, 3},
+ {"Aletha's Panaderia Y Cafeteria", -5558.1, -1453.5, 40.3, 3},
+ {"Aletha's Panaderia Y Cafeteria", -2839.2, 763.3, 4.4, 3},
+ {"Aurum Condos Champagne Bar", -658.3, -822.2, 4.6, 5},
+ {"Beach Club Cafe", 1669.1, -1650.7, 3.9, 3},
+ {"Beach Rose Apartments Poolside Bar", 1163.0, 998.3, 6.1, 5},
+ {"Beach Rose Apartments Poolside Bar", 1202.9, 840.4, 7.3, 5},
+ {"Black Bear Cafe", -4097.8, 2808.0, 10.3, 3},
+ {"Bonds Bistro", -1280.6, -1626.7, 4.3, 3},
+ {"Burger Shot - Downtown", -281.0, 170.9, 3.3, 3},
+ {"Burger Shot - Ocean Beach", 1720.6, 187.6, 4.0, 3},
+ {"Cafe Orquídea", 1707.3, 1120.5, 4.3, 3},
+ {"Chez Lovelie Restaurant", -1246.0, 1185.5, 4.9, 3},
+ {"Chumbox Seafood", -2275.4, -3469.2, 8.4, 3},
+ {"Cody's Famous Fresh Road Grill - Ambrosia", -2320.3, 3796.9, 26.0, 3},
+ {"Cody's Famous Fresh Road Grill - Gellhorn", -7389.1, 2202.5, 5.0, 3},
+ {"Coffee Break Cafe & Deli", -854.1, 75.0, 14.2, 3},
+ {"El Rincon Notorio Restaurant", -1181.6, 11.2, 1.2, 3},
+ {"Grassrivers Cafe & Deli", -2667.2, -4724.9, 3.0, 3},
+ {"Grill Seekers Bar & Grill", -6573.9, 3759.6, 7.4, 3},
+ {"Ice Cream Cafe", -339.9, 3749.9, 9.1, 3},
+ {"Jeudy's Restaurant", -938.1, 1553.4, 4.2, 3},
+ {"Kowaachobee Cafe & Bar", -4135.3, 1009.0, 4.8, 3},
+ {"La Madre Cafeteria", -1212.3, 694.2, 4.2, 3},
+ {"Las Palomas Restaurant", -3244.5, 4361.0, 28.4, 3},
+ {"Lennie's Diner", -5173.8, 6900.4, 39.0, 3},
+ {"Mamma Cita's Cafe - Downtown", -720.6, -205.0, 3.0, 3},
+ {"Mamma Cita's Cafe - Downtown", -529.2, -447.7, 4.5, 3},
+ {"Mamma Cita's Cafe - Ocean Beach", 1682.6, 1343.9, 3.1, 3},
+ {"Mamma Cita's Cafe - Tequesta", -936.7, -987.2, 2.6, 3},
+ {"Ocean Bay Apartments Rooftop Bar", 2073.2, 967.6, 55.7, 5},
+ {"Pizza Pete", -601.4, 679.6, 2.9, 3},
+ {"Pollo Diablo - Downtown", -217.0, -39.8, 4.0, 3},
+ {"Pollo Diablo - Hamlet", -2349.0, -3264.9, 11.5, 3},
+ {"Pollo Diablo - Millport", -1388.4, 6437.4, 43.0, 3},
+ {"Pollo Diablo - Ocean Beach", 1641.4, 275.7, 3.7, 3},
+ {"Pollo Diablo - VCIA", -1625.3, -493.6, 4.0, 3},
+ {"Pollo Diablo - Waning Sands", -2769.8, 4130.1, 24.0, 3},
+ {"Promenade Bistro", 1733.5, 549.1, 3.0, 3},
+ {"Romeo Cole Restaurant Bar", 2012.8, -87.1, 2.9, 3},
+ {"Rosita's Cuban Cafe", -1295.5, 410.0, 2.2, 3},
+ {"Rustler's Grill", -3326.8, 2910.2, 9.9, 3},
+ {"Safia Restaurant", -1061.5, 144.5, 3.0, 3},
+ {"Skully's Pizza", -3773.5, 4902.8, 18.0, 3},
+ {"Taco Bomb - Belville", -1306.9, 2540.9, 11.2, 3},
+ {"Taco Bomb - Waning Sands", -17.8, 4201.5, 5.9, 3},
+ {"The Savannah Restaurant & Bar", 465.6, 213.1, 2.7, 3},
+ {"The Sweetie Pie Cafe", -2732.9, 4390.5, 27.6, 3},
+ {"Tucker's Citrus Farms Cafe", -3735.6, 2953.2, 30.0, 3},
+ {"Vice Seven Condominiums Bar", -1028.0, -1014.2, 36.5, 5},
+ {"Yuma Taco", 1754.8, 749.5, 3.2, 3},
+ {"Balsero", -2863.7, 780.9, 4.9, 5},
+ {"Big Pine", -4700.0, -2460.5, 2.2, 5},
+ {"Capri", -6477.0, 489.9, 9.6, 5},
+ {"Capri", -4377.8, -1893.2, 22.7, 5},
+ {"Grayson", -7309.1, 4865.8, 8.0, 5},
+ {"Grayson", -5766.7, 6596.1, 15.5, 5},
+ {"Hamlet", -2237.9, -3328.7, 11.5, 5},
+ {"La Perle", -637.0, 1944.5, 2.4, 5},
+ {"Millport", -735.4, 6163.7, 21.7, 5},
+ {"Ocean Beach", 1419.7, 1321.0, 7.6, 4},
+ {"Salton", -1327.8, -423.7, 3.6, 5},
+ {"Vice Beach", 1352.7, 2245.7, 6.0, 4},
+ {"Vice City Airport Central", -2208.1, 149.9, 15.1, 1},
+ {"Waning Sands", -293.0, 3651.2, 9.1, 4},
+ {"A. W. Condos", 1483.2, 1173.2, 16.6, 5},
+ {"Albany Hotel", 1928.7, 1820.9, 7.5, 2},
+ {"Annabelle Hotel", 1772.4, -201.4, 8.7, 2},
+ {"Bam1 Condos", -647.6, -553.8, 3.3, 5},
+ {"Banner Hotel & Spa", -734.6, -461.9, 3.7, 2},
+ {"Bayside Lofts Condos", -383.7, 1343.2, 5.4, 5},
+ {"Big Day Motel", -2806.3, 4514.1, 24.3, 2},
+ {"Boardwalk Hotel", 1915.8, 574.8, 3.5, 2},
+ {"C. Palms Condos", 1576.6, 2481.4, 2.9, 5},
+ {"Charleston Hotel", 1951.6, 862.1, 5.0, 2},
+ {"D. B. Condos", -615.4, -1359.9, 3.5, 5},
+ {"Fenestra Plaza", -623.1, -945.0, 5.1, 6},
+ {"Grayson Motel", -4238.5, 7337.8, 51.9, 2},
+ {"H J Edwards Airport", -5918.5, -2384.3, 2.7, 1},
+ {"Help Jason at the Old Hotel", -6808.9, 3962.1, 4.7, 2},
+ {"Hotel Sapphire", 1673.0, 1812.0, 6.5, 2},
+ {"Ivy Apartment Homes", -595.5, 1092.2, 6.2, 5},
+ {"Jia Luxury Condos", 1719.2, 2143.6, 4.9, 5},
+ {"Kowaachobee Hotel", -4059.4, 740.8, 3.6, 2},
+ {"Manatee Motel", -3027.9, -4114.1, 2.9, 2},
+ {"Nauticus Condos", -483.6, 429.2, 4.4, 5},
+ {"New Quay Plaza", -459.7, -147.0, 7.4, 6},
+ {"P. B. Luxury Condos", -1363.1, -2100.0, 9.1, 5},
+ {"Peacock Bay Condos", -1155.9, -2003.3, 7.0, 5},
+ {"Pegassi Residences", 46.5, -1057.8, 13.7, 5},
+ {"Plaza Island Motel", -5151.7, -3125.2, 3.9, 2},
+ {"Private Residence", -773.9, 1138.6, 3.1, 5},
+ {"Shady Grove Mall", -791.7, -253.3, 3.0, 6},
+ {"Sky Veranda Motel", -4951.9, -3525.6, 4.4, 2},
+ {"Sunlite Motel", 1914.7, 415.5, 7.7, 2},
+ {"Sunrise Motel", -947.4, -930.3, 3.2, 2},
+ {"The Borough Condos", -861.0, -1535.8, 8.6, 5},
+ {"The High Life Hotel", 1963.6, -270.4, 8.1, 2},
+ {"The Kimberley Hotel", 1925.6, 968.9, 6.1, 2},
+ {"Velvet Palm Motel", -1139.6, -971.8, 2.4, 2},
+ {"Wild Hog Airfield", -7241.5, 3421.1, 7.5, 1},
+ {"Y Hotel", 1960.4, 1571.3, 4.5, 2}
+}
+function Dispatch.zone(at)
+ local best,d=nil,1250^2
+ for _,p in ipairs(Dispatch.zones) do
+  local v=(p[2]-at.x)^2+(p[3]-at.y)^2
+  if v<d then best,d=p[1],v end
+ end
+ if best then return "~"..best end
+ return string.format("%+.0f / %+.0f",at.x,at.y)
+end
+function Dispatch.node(x,y,z)
+ local ok,found=optional("PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING","v3,buf,buf,i32->b",x,y,z,nodeBuf,angleBuf,0)
+ if not ok or not found then return end
+ local q=fromBuf(nodeBuf);local h=buffer.readf32(angleBuf,0)
+ if q and math.abs(h)<7 and math.abs(q.z-z)<12 and distance(q,xyz(x,y,z))<115 then return q,h end
+end
+-- Estimate detours using sampled road nodes, not an inaccessible GPS slot.
+function Dispatch.length(a,b)
+ local d=distance(a,b);local prev,total=a,0
+ if d<90 then return d end
+ for i=1,3 do
+  local f=i*.25
+  local p=Dispatch.node(a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f,a.z+(b.z-a.z)*f)
+  if p then total+=distance(prev,p);prev=p end
+ end
+ return math.clamp(total+distance(prev,b),d,d*1.45)
+end
+function Dispatch.prefer(hour)
+ if hour<5 or hour>=22 then return {2,5,1} end
+ if hour<9 then return {1,3,2} end
+ if hour<12 then return {6,4,1} end
+ if hour<15 then return {3,6,4} end
+ if hour<18 then return {4,6,2} end
+ return {3,2,5}
+end
+function Dispatch.select(t,a,req,minimum)
+ local ok,hour=optional("CLOCK::GET_CLOCK_HOURS","->i32")
+ if not ok or type(hour)~="number" or hour<0 or hour>23 then return end
+ local weights=Dispatch.prefer(hour);local list={}
+ for _,p in ipairs(Dispatch.places) do
+  local idx=table.find(weights,p[5]);local d=distance(a,xyz(p[2],p[3],p[4]))
+  if idx and d>=minimum and d<=req*1.17 and not table.find(t.names or {},p[1]) then
+   table.insert(list,{p=p,cost=idx*.16+math.abs(d-req)/req+math.random()*.3})
+  end
+ end
+ table.sort(list,function(x,y) return x.cost<y.cost end)
+ for i=1,math.min(3,#list) do
+  local p=list[i].p;local q,h=Dispatch.node(p[2],p[3],p[4])
+  if q and distance(a,q)>=minimum+32 and distance(a,q)<=req*1.15 and not recent(t,q) and (not t.previous or distance(q,t.previous)>100) then return q,h,p[1] end
+ end
+end
 local function limit(t,at,dest)
- local d=distance(at,dest)
+ local d=Dispatch.length(at,dest)
+
  local base=math.max(32,(d+math.max(0,d-650)*.42)/t.level.pace+t.level.grace)
  return base*timerPercent/100
 end
@@ -1335,13 +1535,19 @@ end
 local function curb(t,at)
  local h=t.heading
  if type(h)~="number" or not (math.abs(h)<7) then return end
+ local best,cost=nil,math.huge
  for _,side in ipairs({1,-1}) do
   local x,y=t.pick.x+math.cos(h)*side*6,t.pick.y+math.sin(h)*side*6
   if n("PATH::GET_SAFE_COORD_FOR_PED","v3,b,buf,i32->b",x,y,t.pick.z,true,safeBuf,0) then
    local a=fromBuf(safeBuf)
-   if a and distance(a,t.pick)<=17 and math.abs(a.z-t.pick.z)<=3 and distance(at,a)>=PICKUP_MIN_DISTANCE and not closest(a,8) then return a,h end
+   if a and distance(a,t.pick)<=17 and math.abs(a.z-t.pick.z)<=2 and distance(at,a)>=PICKUP_MIN_DISTANCE and not closest(a,8) then
+    local lateral=((a.x-t.pick.x)*math.cos(h)+(a.y-t.pick.y)*math.sin(h))*side
+    local score=distance(a,xyz(x,y,t.pick.z))+math.abs(a.z-t.pick.z)*3+distance(at,a)*.18
+    if lateral>=2.5 and score<cost then best,cost=a,score end
+   end
   end
  end
+ if best then return best,h end
  local edge,_,spot,kind=shoulder(t.pick,h,t.siteTries>=2,at)
  if edge then
   t.pick=edge
@@ -1389,9 +1595,10 @@ local function roadPlan(t,origin,requested)
  local minimum=floors[t.rank]
  local floor=math.max(minimum,requested*.75)
  local angle=(t.bearing or 0)+t.direction+(t.routeTries-1)*.93
- local road,h=point(origin,requested,t.previous,floor+32,angle)
+ local road,h,name=Dispatch.select(t,origin,requested,floor)
+ if not road then road,h=point(origin,requested,t.previous,floor+32,angle) end
  if not road or math.abs(h)>=7 or recent(t,road) or distance(road,origin)>requested*1.15 then return nil end
- return {origin=origin,road=road,at=road,heading=h,stamp=t.time,pending=true,requested=requested,minimum=floor,tries=0,poll=0}
+ return {place=name,origin=origin,road=road,at=road,heading=h,stamp=t.time,pending=true,requested=requested,minimum=floor,tries=0,poll=0}
 end
 local function probePlan(t,at)
  t.routeTries+=1
@@ -1501,17 +1708,22 @@ local function depart(t,at)
   end
  end
  local dest=t.dropPlan.at
- local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
- if not checked or active~=false then
-  if not t.routeWarned then hint(tr("clear_marker"));t.routeWarned=true end
-  return
- end
+
+
+
+
+
  if not gps(dest) then return end
  vise.log(string.format("[taxi] GPS routing %.3f s after confirmation, probes=%d",t.time,t.routeTries))
  t.curbGrace=false;t.stage+=1;t.target=dest;t.previous=at;t.time=0;t.hold=0;t.lastSample=nil;t.sample=0;t.grace=if calmPassengers then 8 else 3;t.routeWarned=false
  t.dropPlan.origin=at;logRange(t,t.dropPlan,if t.dropPlan.pending then "road" else "friend")
  t.rawDistance+=distance(at,dest)
  t.max=limit(t,at,dest);remember(t,at,dest)
+ t.place=t.dropPlan.place or Dispatch.zone(dest)
+ if t.dropPlan.place then
+  t.names=t.names or {};table.insert(t.names,t.place);if #t.names>8 then table.remove(t.names,1) end
+ end
+ vise.log("[taxi] dispatch destination: "..t.place)
  openLeg(t,at,dest);quote(t)
  t.phase="ride"
  brief(t,tr("dropoff_instructions",t.stage,t.level.stops,t.max))
@@ -1779,8 +1991,9 @@ local function tick(dt)
    routing(t);depart(t,at);return
   end
   t.seatedFor=0
-  local gap=distance(at,t.pick)
-  t.drift=if k>2.5 or gap>19 then t.drift+dt else 0
+  local gap=distance(at,t.walkOrigin or t.pick)
+  t.drift=if k>2.5 or gap>(if t.walkOrigin then 4 else 19) then t.drift+dt else 0
+
   if t.drift>=(if calmPassengers then 3 else 1.5) or gap>27 then
    vise.log(string.format("[taxi] left pickup: %.1f m/s, %.1f m from marker",k,gap))
    retry(t,tr("board_failed"),true);return
@@ -1848,22 +2061,61 @@ local function tick(dt)
   if t.time<t.poll then return end;t.poll=t.time+0.15
   local rider=closest(t.spawn,3)
   if not rider or rider==p or not alive(rider) or model(rider)~=t.riderHash then return end
-  t.rider=rider;t.phase="waiting";t.time=0;t.max=math.max(45,distance(at,t.pick)/9+38);t.hold=0
+  t.rider=rider;t.phase="waiting";t.time=0;t.max=math.max(45,Dispatch.length(at,t.pick)/9+38);t.hold=0
   optional("ENTITY::SET_ENTITY_VISIBLE","h,b->",rider,true)
   optional("ENTITY::SET_ENTITY_ALPHA","h,i32,b->",rider,255,false)
   n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",rider,true,true);calmEvents(rider,true)
   optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false
   optional("TASK::TASK_STAND_STILL","h,i32->",rider,math.ceil(t.max*1000))
-  if not gps(t.pick) then endShift(tr("pickup_cancelled"));return end
+  if not gps(t.spawn or t.pick,true) then endShift(tr("pickup_cancelled"));return end
+  t.zone=Dispatch.zone(t.pick)
+  startPlan(t);t.lastMarker=t.spawn
+  local rough=t.radius
+  if t.kind~=1 and t.kind~=5 then
+   local plan=roadPlan(t,t.pick,t.radius)
+   if plan then t.preview=plan;rough=Dispatch.length(t.pick,plan.at) end
+  end
+  if t.level.stops==1 and t.kind~=5 then
+   t.offer=string.format("~%.1f km / ~$%d",rough/1000,math.floor((t.level.base+math.floor(rough/24)+2*math.floor(level(profile.xp)/5))*t.mult))
+  end
+  vise.log("[taxi] dispatch: "..t.zone.." "..(t.offer or "multi"))
   brief(t,tr("pickup_ready",tr(t.level.name),t.rank,profile.streak))
   speak(t,"pickup",true)
  elseif t.phase=="waiting" then
   if not alive(t.rider) then pickupFailure(t,tr("npc_gone"));return end
-  t.hold=if distance(at,t.pick)<=12 and k<1 then t.hold+dt else 0
+  local gap=distance(at,t.pick)
+  local spot=if gap<45 then pos(t.rider) else nil
+  if spot and not t.signal then
+   t.signal=true;t.pulse=0;t.markerTick=0
+   vise.log("[taxi] hail: pickup in sight")
+  end
+  if t.signal then
+   t.pulse+=dt
+   if spot and ownWaypoint and t.pulse>=(t.markerTick or 0) then
+    t.markerTick=t.pulse+.35
+    if t.lastMarker and distance(spot,t.lastMarker)>1 and distance(spot,t.pick)<=22 then
+     local ok,moved=optional("MAP::SET_BLIP_COORDS","i32,v3->b",ownWaypoint,spot.x,spot.y,spot.z)
+     if ok and moved then t.lastMarker=spot end
+    end
+   end
+  end
+  local near=spot and distance(at,spot)<=20 and math.abs(at.z-spot.z)<2 and math.abs(at.z-t.pick.z)<2
+  local extended=gap>12
+  if extended and near then
+   local nx,ny=math.cos(t.heading),math.sin(t.heading)
+   local client=(spot.x-t.pick.x)*nx+(spot.y-t.pick.y)*ny
+   local cab=(at.x-t.pick.x)*nx+(at.y-t.pick.y)*ny
+   if (client>1 and cab< -2) or (client< -1 and cab>2) then near=false end
+  end
+  t.hold=if near and gap<=30 and (not extended or k<.5) and k<1 then t.hold+dt else 0
   if t.hold<0.7 then return end
   t.seat=findSeat(t)
   if t.seat==nil then retry(t,tr("seat_busy"),false);return end
-  startPlan(t);t.phase="board";t.time=0;t.max=22
+  if extended then t.walkOrigin=at end
+  if t.preview and Dispatch.node(t.preview.at.x,t.preview.at.y,t.preview.at.z) and distance(at,t.preview.at)>=t.preview.minimum+32 and distance(at,t.preview.at)<=t.radius*1.15 then
+   t.dropPlan=t.preview;t.dropPlan.origin=at;t.dropPlan.stamp=0;t.routeTries=1
+  end
+  t.preview=nil;t.phase="board";t.time=0;t.max=22
   n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,t.seat,1,0)
   brief(t,tr("boarding"))
  elseif t.phase=="routing" then
@@ -1923,7 +2175,7 @@ local function tick(dt)
    if dest and distance(dest,t.target)>120 and distance(at,dest)>100 then
     if not gps(dest) then retry(t,tr("route_blocked"),false);return end
     t.rawDistance+=distance(at,dest)-distance(at,t.target)
-    t.dropPlan=alternate;t.target=dest;logRange(t,alternate,"redirect")
+    t.dropPlan=alternate;t.target=dest;t.place=alternate.place or Dispatch.zone(dest);logRange(t,alternate,"redirect")
     t.budget-=math.max(0,t.max-t.time)
     t.max=limit(t,at,dest);remember(t,at,dest);t.time=0;t.hold=0
     openLeg(t,at,dest)
@@ -1954,7 +2206,11 @@ local function tick(dt)
   if not alive(t.rider) then retry(t,tr("npc_gone"),false);return end
   if k>2.5 or distance(at,t.target)>16 then retry(t,tr("dropoff_interrupted"),true);return end
   if t.friend and (not alive(t.friend) or seat(v,t.friendSeat)==t.friend or vehicle(t.friend)==v) then return end
-  if seat(v,t.seat)~=t.rider and vehicle(t.rider)~=v then pay(t) end
+  if seat(v,t.seat)~=t.rider and vehicle(t.rider)~=v then
+   optional("TASK::TASK_WANDER_STANDARD","h,f32,i32->",t.rider,1,0)
+   if t.friend then optional("TASK::TASK_WANDER_STANDARD","h,f32,i32->",t.friend,1,0) end
+   pay(t)
+  end
  end
 end
 -- Draw only from tick state. No engine calls on the render thread.
@@ -2130,7 +2386,13 @@ local function drawPanel()
     if ui.measure_text(goal)+ui.measure_text(current)+8*s>inner then current="" end
     pair(215,goal,if current~="" then current elseif q and not q.pending then (if q.met then "+$"..g[6] else "$0") else "...",color)
     box(6*s,218*s,4*s,14*s,color)
+    if t.phase=="waiting" or t.phase=="board" then
+     pair(242,t.zone or "",t.offer or "",gold)
+     if t.signal and t.phase=="waiting" and t.pulse%1<.55 then box(6*s,98*s,4*s,15*s,gold) end
+    elseif t.phase=="ride" and t.place then pair(242,t.place,string.format("%.2f km",t.meters/1000),mint)
+    else
     pair(242,wds[23].." $"..(q and q.tip or 0)..(if q and q.extra>0 then "  +$"..q.extra else ""),string.format("%.2f km",t.meters/1000))
+    end
    end
   end
  end
@@ -2192,4 +2454,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] Career v1.6.2 / Roadside / T: "..badge)
+vise.log("[taxi-leonida-service] v1.7.0 / Smart Dispatch / T: "..badge)
