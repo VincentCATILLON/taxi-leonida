@@ -1,5 +1,6 @@
 {
   "difficulty": "normal",
   "custom_percent": 80,
-  "force_calm_passengers": false
+  "force_calm_passengers": false,
+  "hud_scale": 1.0
 }

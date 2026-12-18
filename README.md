@@ -1,4 +1,4 @@
-# Taxi Leonida v1.7.0 — Smart Dispatch & Navigation
+# Taxi Leonida v1.7.2 — Wallet Audit, VIP Routes & Live HUD
 
 ![Taxi Leonida — a passenger steps out of an orange taxi](https://raw.githubusercontent.com/v3ry/taxi-leonida/main/media/portwatch/banner.png)
 
@@ -11,16 +11,25 @@ portwatch-verify-qfqzg5b4azvp
 ## Requirements
 
 - GTA VI build **1.0.2.1**, story mode, on a Windows runner supported by VISE. Developed against a VODKA/LARP setup; other runners and builds have not been verified.
-- [VISE v0.5.2](https://github.com/letilav0/VISE/releases/tag/v0.5.2) with the Luau plugin and both `_CREATE_PED` and `_ADD_CASH` available. Check `vise.log` if either bridge is missing. The game build number is not the VISE version.
+- [VISE v0.8.0](https://github.com/letilav0/VISE/releases/tag/v0.8.0) with the Luau plugin and both `_CREATE_PED` and `_ADD_CASH` available. Check `vise.log` if either bridge is missing. The game build number is not the VISE version.
 
 ## Install and play
 
-1. Download and extract [Taxi-Leonida-v1.7.0.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.7.0/Taxi-Leonida-v1.7.0.zip). Back up your save before upgrading.
-2. With the game closed, copy `taxi-leonida-service.luau`, `.data/taxi-leonida-service.json` (preserve the `.data/` subfolder) and the entire `taxi_us/` folder into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods. On upgrade, keep your existing JSON instead of overwriting it.
-3. In free roam, get into the driver's seat of an existing **Stanier G2** or **Sojourn** and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
+1. Download and extract [Taxi-Leonida-v1.7.2.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.7.2/Taxi-Leonida-v1.7.2.zip). Back up your save before upgrading.
+2. With the game closed, copy `taxi-leonida-service.luau`, `.data/taxi-leonida-service.json` (preserve the `.data/` subfolder) and both `taxi_us/` and `taxi_fonts/` folders into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods. On upgrade, keep your existing JSON instead of overwriting it.
+3. In free roam, get into the driver's seat of an existing **Stanier G2**, **Sojourn**, **Karin Allander**, **Karin Vivanite** or **Declasse Granger** (not the 3600LX) and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
 4. Follow the yellow marker to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
 
 The five tiers add longer routes, tighter timing and multi-stop fares. Drop-offs target nearby roadside stops, not building entrances.
+
+## What's new since v1.7.0
+
+- **Wallet audit:** search `vise.log` for `[taxi] TX`. Each fare logs an ID, expected payout (tip included), balances before and after, the balance returned by VISE, the observed change and the difference (`gap = delta - expected`). IDs restart when the script reloads. Balance data stays in your local log; redact it before sharing.
+- **Payment safeguards:** `OK` means the balances agree. `MISMATCH` means they disagree; `FAILED` means the credit call did not confirm success. Both stop service without recording a successful fare or retrying the payment. `UNVERIFIED` means VISE accepted the credit but a balance read was unavailable; the fare still counts. The audit does not check the native cash animation or recover earlier transactions.
+- **Dispatch:** searches nearby eligible civilians while retrying rejected spawn requests. A search area points to a previous pickup, not a guaranteed passenger.
+- **Navigation:** keeps the marker during curb adjustments when possible and requests a missing route again without replacing your personal waypoint. VIP trips can target distant locations before road data loads instead of defaulting to a short local hop.
+- **Live HUD:** Ctrl + Up/Down adjusts the panel and supported fonts from 75% to 200%; Ctrl + 0 resets the scale. Settings persist through VISE storage.
+- **Vehicles:** adds Allander, Vivanite and Granger alongside Stanier G2 and Sojourn.
 
 ## Smart Dispatch & Navigation
 
@@ -32,6 +41,23 @@ The five tiers add longer routes, tighter timing and multi-stop fares. Drop-offs
 **Validation:** Luau compilation, VISE checks and offline simulations. Marker rendering, route behavior and pedestrian movement have not been verified in game. If navigation is unstable, close the game and restore [v1.6.3](https://github.com/v3ry/taxi-leonida/releases/tag/v1.6.3).
 
 Location data adapted from [VISE v0.5.2](https://github.com/letilav0/VISE/blob/v0.5.2/plugins/vise-menu/src/world_poi_catalog.hpp), credited there to [shyncf-source](https://github.com/shyncf-source/gta6-runtime-hashes). See `VISE-LICENSE.txt`.
+
+## HUD size
+
+With the game closed, edit `scripts/.data/taxi-leonida-service.json`. Keep your other settings. Add a comma after the previous field if needed. Example:
+
+```json
+{
+  "difficulty": "normal",
+  "custom_percent": 80,
+  "force_calm_passengers": false,
+  "hud_scale": 1.5
+}
+```
+
+Use a number from 0.75 to 2.0. Missing or invalid settings preserve the default (1.0). Start with 1.25 or 1.5 for high DPI. The panel, timer and shift report fit the viewport, so smaller displays may cap the requested size. At non-default scales, Latin and Cyrillic text uses the included Noto Sans (SIL OFL, see `scripts/taxi_fonts/LICENSE.txt`). Chinese, Korean and Japanese retain the VISE font for glyph coverage, as does the fallback if custom fonts are unavailable; the panel and timer still scale. Restart and check `[taxi] HUD scale:` in `vise.log`.
+
+New vehicle support is based on VISE base model IDs, not livery detection. Boarding, seat layouts and font rendering still require in-game confirmation.
 
 ## Driving difficulty
 
@@ -155,7 +181,7 @@ If the runner doesn't expose the language or returns an unknown ID, the service 
 
 ## Experimental: TOTO spawner
 
-The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.7.0/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
+The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.7.2/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
 
 ## Uninstall
 
@@ -163,7 +189,7 @@ Close the game and remove `scripts/taxi_us/` and the Luau files you installed. R
 
 ## Development
 
-With Python 3, Luau CLI 0.750 (`luau` and `luau-compile` on `PATH`) and a checkout of VISE at `v0.5.2`, run:
+With Python 3, Luau CLI 0.750 (`luau` and `luau-compile` on `PATH`) and a checkout of VISE at `v0.8.0`, run:
 
 ```sh
 python tests/check.py /path/to/VISE

@@ -924,8 +924,27 @@ local function objective(text)
  local ok,id=optional("VISE::_SHOW_OBJECTIVE","buf,i32->u32",b,0)
  if ok and type(id)=="number" then objId=id end
 end
--- 1.7.0 preview: never write the player's waypoint, including on unload.
+-- 1.7.1: never write the player's waypoint, including on unload.
 local Dispatch={}
+local nav={}
+function nav.move(at)
+ if not ownWaypoint then return false end
+ local ok,moved=optional("MAP::SET_BLIP_COORDS","i32,v3->b",ownWaypoint,at.x,at.y,at.z)
+ if ok and moved then nav.delay=.25;nav.pending=true;return true end
+ return false
+end
+function nav.watch(dt)
+ if not ownWaypoint then return end
+ nav.delay-=dt;if nav.delay>0 then return end
+ nav.delay=.8
+ local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
+ if not checked or active~=false then return end
+ local ok,found=optional("PATH::GET_GPS_BLIP_ROUTE_FOUND","->b")
+ if not nav.pending and (not ok or found~=false) then return end
+ local sent=optional("MAP::_PLAYER_ADD_ROUTE_TO_BLIP","i32,i32->",0,ownWaypoint)
+ nav.pending=not sent;nav.delay=2.5
+ if nav.count<2 then vise.log("[taxi] route refresh marker="..ownWaypoint.." sent="..tostring(sent));nav.count+=1 end
+end
 local function gps(at,pickup)
  if ownWaypoint then
   local b=buffer.create(8);buffer.writei32(b,0,ownWaypoint)
@@ -935,12 +954,13 @@ local function gps(at,pickup)
  if not at then return true end
  local ok,id=optional("MAP::BLIP_ADD_FOR_COORDS","u32,v3->i32",0x1857A152,at.x,at.y,at.z)
  if not ok or type(id)~="number" or id<=0 or id>2147483647 then vise.log("[taxi] no objective marker");return false end
- ownWaypoint=id
+ ownWaypoint=id;nav.count=0;nav.delay=.35
  local tint,applied=optional("MAP::_BLIP_OVERRIDE_COLOUR","i32,b,u32->b",id,true,if pickup then 0x96085F9C else 0x41DD2EAF)
  if not tint or not applied then vise.log("[taxi] default marker colour") end
  local checked,active=optional("MAP::IS_WAYPOINT_ACTIVE","->b")
  local route=checked and active==false and optional("MAP::_PLAYER_ADD_ROUTE_TO_BLIP","i32,i32->",0,id)
- vise.log(string.format("[taxi] 1.7.0 marker=%d pickup=%s routeRequested=%s",id,tostring(pickup==true),tostring(route)))
+ nav.pending=not route
+ vise.log(string.format("[taxi] 1.7.2 marker=%d pickup=%s routeRequested=%s",id,tostring(pickup==true),tostring(route)))
  return true
 end
 
@@ -1163,6 +1183,9 @@ local function clearRider(t)
     n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",t.rider,t.v,0,ZERO,0,0)
    end
   end)
+  if t.ambient and t.phase=="waiting" then
+   pcall(function() if alive(t.rider) and not valid(vehicle(t.rider)) then optional("TASK::TASK_WANDER_STANDARD","h,f32,i32->",t.rider,1,0) end end)
+  end
   unpin(t.rider); t.rider=nil
  end
 end
@@ -1270,6 +1293,7 @@ local function nextContract(t,origin)
  if not a then return false end
  t.pick,t.heading,t.target=a,heading,nil
  t.seatGap=0;t.friendGap=0;t.reboarded=false;t.recovering=false;t.seatedFor=0
+ t.ambient=false;t.ambientSeen=nil;t.stats=nil;t.searchZone=nil;t.failedArea=nil;t.searchStarted=nil;t.noGuideUntil=nil;t.lastReject=nil
  t.siteTries=0;t.poll=0;t.drift=0;t.queueRetries=0;t.seatRetry=false;t.curbGrace=false
  t.phase="prepare";t.time=0;t.hold=0;t.waitBonus=0;t.stage=0;t.comfort=100;t.rawDistance=0;t.seat=nil;t.lost=0;t.sample=0
  t.max=12; t.lastSample=nil; t.grace=0
@@ -1304,7 +1328,7 @@ local floors={300,550,900,1200,1800}
 local lengths={{460,950,680,1400},{780,1700,1200,2300},{1250,2500,1750,3300},{1550,2900,2100,4100},{2200,4200,3000,5500}}
 local function chooseLeg(t)
  if t.kind==1 and t.stage==0 then return math.random(170,320) end
- if t.kind==5 and t.stage==1 then return t.level.leg end
+ if t.kind==5 and t.stage==1 and t.rank~=5 then return t.level.leg end
  t.band=((t.band or math.random(0,3))%4)+1
  return lengths[t.rank][t.band]
 end
@@ -1600,14 +1624,81 @@ local function roadPlan(t,origin,requested)
  if not road or math.abs(h)>=7 or recent(t,road) or distance(road,origin)>requested*1.15 then return nil end
  return {place=name,origin=origin,road=road,at=road,heading=h,stamp=t.time,pending=true,requested=requested,minimum=floor,tries=0,poll=0}
 end
+-- Keep only real road nodes: never invent a waypoint over water.
+-- VIP: retain the long leg even if remote road tiles are still unloaded.
+function Dispatch.vip(t,at)
+ local minimum=math.max(1800,t.radius*.75)
+ local best,cost=nil,math.huge
+ local function offer(q,h,name,penalty)
+  local d=distance(at,q)
+  if d<minimum+100 or d>t.radius*1.15 or recent(t,q) then return end
+  local score=math.abs(d-t.radius)+penalty
+  if score>=cost then return end
+  cost=score;best={origin=at,at=q,road=q,heading=h,place=name,stamp=t.time,pending=true,remote=h==nil,requested=t.radius,minimum=minimum,tries=0,poll=0}
+ end
+ for _,v in ipairs(t.roads or {}) do offer(v.q,v.h,nil,0) end
+ for _,v in ipairs(Dispatch.places) do
+  if not table.find(t.names or {},v[1]) then offer(xyz(v[2],v[3],v[4]),nil,v[1],250) end
+ end
+ if best then vise.log(string.format("[taxi] VIP %s %.0fm",best.place or "road",distance(at,best.at))) end
+ return best
+end
+function Dispatch.alternative(t,at)
+ if t.rank==5 then
+  if t.routeTries<5 then return end
+  local vip=Dispatch.vip(t,at)
+  if vip then return vip end
+  local old=t.radius
+  for _,d in ipairs({4200,3000,5500,2200}) do
+   t.radius=d;vip=Dispatch.vip(t,at)
+   if vip then return vip end
+  end
+  t.radius=old;return nil
+ end
+ local k=t.routeTries
+ local target=math.min(t.radius,({1500,950,600,380,240})[math.min(5,math.max(1,k-2))])
+ local q,h=point(at,target,nil,math.max(155,target*.64),t.direction+k*2.39996)
+ local source="local"
+ if not q or not (math.abs(h)<7) or (k<6 and recent(t,q)) then q=nil end
+ if not q and k>=5 and t.phase=="routing" and t.time>=3.8 then
+  local cost=math.huge
+  for _,item in ipairs(t.roads or {}) do
+   local d=distance(at,item.q)
+   if d>=190 and d<=t.radius*1.15 and math.abs(d-t.radius)<cost and (k>=8 or not recent(t,item.q)) then
+    q,h,cost=item.q,item.h,math.abs(d-t.radius);source="history"
+   end
+  end
+ end
+ if not q then return end
+ local d=distance(at,q)
+ if d<155 or d>t.radius*1.15 then return end
+ vise.log(string.format("[taxi] route fallback=%s requested=%.0f actual=%.0f probes=%d",source,t.radius,d,k))
+ return {road=q,at=q,origin=at,heading=h,stamp=t.time,pending=true,requested=t.radius,minimum=math.max(100,d-96),tries=0,poll=0}
+end
+function Dispatch.cache(t,at)
+ if t.nextRoad and t.shift.age<t.nextRoad then return end
+ t.nextRoad=t.shift.age+.6
+ if t.lastRoad and distance(at,t.lastRoad)<85 then return end
+ local q,h=Dispatch.node(at.x,at.y,at.z)
+ if not q or distance(q,at)>24 or math.abs(q.z-at.z)>3 then return end
+ t.roads=t.roads or {};t.lastRoad=q
+ table.insert(t.roads,{q=q,h=h});if #t.roads>48 then table.remove(t.roads,1) end
+end
 local function probePlan(t,at)
  t.routeTries+=1
  if t.kind==1 and t.stage==0 then
   -- The friend must be physically present before publishing this marker.
   local dest,road,lateral,heading,walk=dropoff(at,t,1,false)
-  if dest then t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading,walk=walk,origin=at,stamp=t.time} end
- else
-  t.dropPlan=roadPlan(t,at,t.radius)
+  if dest then t.dropPlan={at=dest,road=road,lateral=lateral,heading=heading,walk=walk,origin=at,stamp=t.time};return end
+  if t.routeTries<4 then return end
+  t.kind=0;t.level.stops=1
+  if t.rank==4 then t.level.name="tier_express" end
+  startPlan(t);t.routeTries=1
+  vise.log("[taxi] No friend curb: direct fare")
+ end
+ if not t.dropPlan then
+  if t.routeTries<=3 or t.routeTries%3==0 then t.dropPlan=roadPlan(t,at,t.radius) end
+  if not t.dropPlan and t.routeTries>=3 then t.dropPlan=Dispatch.alternative(t,at) end
  end
 end
 local function logRange(t,p,status)
@@ -1617,6 +1708,20 @@ local function refine(t,at)
  local p=t.dropPlan
  if not p.pending then return true end
  local gap=distance(at,p.road)
+ if p.remote then
+  if gap>550 or t.time<p.poll then return false end
+  p.poll=t.time+.35;p.tries+=1
+  local q,h=Dispatch.node(p.road.x,p.road.y,p.road.z)
+  if not q then q,h=point(p.road,math.min(180,p.tries*18),nil,5,p.tries*2.39996) end
+  if not q or math.abs(h)>=7 or distance(q,p.road)>240 or distance(q,p.origin)<p.minimum+20 then return false end
+  if not nav.move(q) and not gps(q) then return false end
+  local diff=distance(p.origin,q)-t.direct
+  t.direct+=diff;t.rawDistance+=diff;t.closest=math.clamp(t.closest+diff,0,t.direct)
+  local extra=math.max(0,limit(t,p.origin,q)-t.max);t.max+=extra;t.budget+=extra
+  if t.deadline then t.deadline+=math.floor(extra*.72) end
+  t.target=q;t.recent[#t.recent]=q;p.road=q;p.at=q;p.heading=h;p.remote=false;p.poll=0;p.tries=0
+  gap=distance(at,q);logRange(t,p,"vip-road")
+ end
  if gap>210 then p.nearSince=nil;return false end
  if t.time<p.poll then return false end
  p.poll=t.time+.28;p.tries+=1
@@ -1633,7 +1738,7 @@ local function refine(t,at)
    road,heading=q,h
   end
   if edge and distance(edge,p.origin)>=p.minimum and distance(edge,p.road)<=95 then
-   if not gps(edge) then retry(t,tr("route_blocked"),false);return false end
+   if not nav.move(edge) and not gps(edge) then retry(t,tr("route_blocked"),false);return false end
    local diff=distance(p.origin,edge)-t.direct
    t.rawDistance+=diff;t.direct+=diff;t.closest=math.clamp(t.closest+diff,0,t.direct)
    local extra=math.max(0,limit(t,p.origin,edge)-t.max)
@@ -1655,7 +1760,7 @@ local function refine(t,at)
 end
 local function routing(t)
  if t.phase~="board" or (t.dropPlan and (distance(t.carPos,t.dropPlan.origin)>10 or t.time-t.dropPlan.stamp>8)) then startPlan(t) end
- gps(nil);t.phase="routing";t.time=0;t.max=15;t.poll=0
+ gps(nil);t.phase="routing";t.time=0;t.max=6;t.poll=0
 end
 -- Prepare the extra passenger before advertising their location.
 local function prepareFriend(t)
@@ -1740,6 +1845,410 @@ local function pickupFailure(t,text)
 end
 -- Reject a site, not the shift: at most one new road per poll. No accepted spawn is resubmitted.
 -- Try each template once at the same curb, without touching the spawn queue.
+-- Civilian model allowlist derived from VISE v0.8.0 ped_catalog_data.hpp (see VISE-LICENSE.txt).
+Dispatch.civilians={
+ ["0XF39D3B1F29BBFC0D"]="m", -- vise-validate: model-hash
+ ["0X8BC9CD70406E92B4"]="m", -- vise-validate: model-hash
+ ["0X3276F5C8FE1C1571"]="m", -- vise-validate: model-hash
+ ["0XD29FC74C66D40506"]="m", -- vise-validate: model-hash
+ ["0XF8DF3FCDB50FEDCF"]="m", -- vise-validate: model-hash
+ ["0XA8822AE97CDF6E88"]="m", -- vise-validate: model-hash
+ ["0X32F1634AE46FB05C"]="m", -- vise-validate: model-hash
+ ["0XD8AB84D6E479A62A"]="m", -- vise-validate: model-hash
+ ["0X6A80C4AF98380786"]="m", -- vise-validate: model-hash
+ ["0XE71F9664820D1C17"]="m", -- vise-validate: model-hash
+ ["0X7C560DE7DD8B77C6"]="m", -- vise-validate: model-hash
+ ["0X734F1CA9F10EB25C"]="m", -- vise-validate: model-hash
+ ["0XB91AE03110098C9E"]="m", -- vise-validate: model-hash
+ ["0XD224E0DA84676162"]="m", -- vise-validate: model-hash
+ ["0X3AADD74D44FC12C0"]="m", -- vise-validate: model-hash
+ ["0XF17A9B5A610B5CB7"]="m", -- vise-validate: model-hash
+ ["0X8BD726DC6B5E37DC"]="m", -- vise-validate: model-hash
+ ["0XD610B36A27C02818"]="m", -- vise-validate: model-hash
+ ["0X5E71AA00C46D8770"]="m", -- vise-validate: model-hash
+ ["0XA2EFDCFD54060A34"]="m", -- vise-validate: model-hash
+ ["0XA0BCABA2EC5AA9CD"]="m", -- vise-validate: model-hash
+ ["0X41D248D4AC22CCBA"]="m", -- vise-validate: model-hash
+ ["0X3FAEFA8BBDF70FF1"]="m", -- vise-validate: model-hash
+ ["0XE3A0F6A3A5986648"]="m", -- vise-validate: model-hash
+ ["0XB197486AB760EB5D"]="m", -- vise-validate: model-hash
+ ["0XF1B508C8730603AF"]="m", -- vise-validate: model-hash
+ ["0X2D0764B63AE0CB7E"]="m", -- vise-validate: model-hash
+ ["0X7745FE6AA9B161A9"]="f", -- vise-validate: model-hash
+ ["0XFC717F8D60EFF427"]="f", -- vise-validate: model-hash
+ ["0X18D8649A7495B197"]="f", -- vise-validate: model-hash
+ ["0X13CCF5FA3EF5168C"]="f", -- vise-validate: model-hash
+ ["0X7A3ED3A074933635"]="f", -- vise-validate: model-hash
+ ["0XDCF993D2B91EE19D"]="f", -- vise-validate: model-hash
+ ["0X64F175AFDB0E25AD"]="f", -- vise-validate: model-hash
+ ["0XBF16595F51750238"]="f", -- vise-validate: model-hash
+ ["0XD18310E50A2F4D74"]="f", -- vise-validate: model-hash
+ ["0X7FF7023D7D4526D2"]="f", -- vise-validate: model-hash
+ ["0XBF04FBBF79EBCA44"]="f", -- vise-validate: model-hash
+ ["0X567A4C8DC191462D"]="f", -- vise-validate: model-hash
+ ["0XBD1DF3B1DC9F99DF"]="f", -- vise-validate: model-hash
+ ["0XC5774F460C397141"]="f", -- vise-validate: model-hash
+ ["0X31872DA4CDCD6C0C"]="f", -- vise-validate: model-hash
+ ["0X0EE8568717E7E3A5"]="f", -- vise-validate: model-hash
+ ["0X26C09D3DBE732A9C"]="f", -- vise-validate: model-hash
+ ["0X9E64B8BEF9416991"]="f", -- vise-validate: model-hash
+ ["0XF445696978A971D6"]="f", -- vise-validate: model-hash
+ ["0X4BBF1503F06488FC"]="f", -- vise-validate: model-hash
+ ["0X1E9CBBACCB64351F"]="f", -- vise-validate: model-hash
+ ["0XD39C1D240797ACB9"]="f", -- vise-validate: model-hash
+ ["0X3E2B31C15C7BD04D"]="f", -- vise-validate: model-hash
+ ["0X2EBA96A1A9CA9C32"]="f", -- vise-validate: model-hash
+ ["0X0FFFDD3E009C810B"]="f", -- vise-validate: model-hash
+ ["0XAB56D0EF8532666B"]="f", -- vise-validate: model-hash
+ ["0XDA38B803052ADE88"]="f", -- vise-validate: model-hash
+ ["0XE020EF3A1A48776F"]="m", -- vise-validate: model-hash
+ ["0X32EDCFD0174003E8"]="m", -- vise-validate: model-hash
+ ["0X7059B405E39238C3"]="m", -- vise-validate: model-hash
+ ["0XED75B3EE5342637F"]="m", -- vise-validate: model-hash
+ ["0X5DC67E7F9021223B"]="m", -- vise-validate: model-hash
+ ["0X5B74B48A9E1ADC1A"]="m", -- vise-validate: model-hash
+ ["0X7570878593529A5E"]="m", -- vise-validate: model-hash
+ ["0XF727F88F268C2C81"]="m", -- vise-validate: model-hash
+ ["0XA2E1AAE3FA783892"]="m", -- vise-validate: model-hash
+ ["0X69BE63292F881387"]="m", -- vise-validate: model-hash
+ ["0XBE1A87B5EF38F084"]="m", -- vise-validate: model-hash
+ ["0X702D0B73C40FB133"]="m", -- vise-validate: model-hash
+ ["0X661A40406D56AD27"]="m", -- vise-validate: model-hash
+ ["0X522BD429401B50A5"]="m", -- vise-validate: model-hash
+ ["0XB50ECC15B661FDE5"]="m", -- vise-validate: model-hash
+ ["0XCB497456903293DE"]="m", -- vise-validate: model-hash
+ ["0X5811C7659F82FBAB"]="m", -- vise-validate: model-hash
+ ["0XD7BAD4E7696DAD03"]="m", -- vise-validate: model-hash
+ ["0X6955E94595097D7C"]="m", -- vise-validate: model-hash
+ ["0XE3430BDA152789C3"]="m", -- vise-validate: model-hash
+ ["0XA5EFAA07BC89F857"]="m", -- vise-validate: model-hash
+ ["0X44D092D60FE987B5"]="m", -- vise-validate: model-hash
+ ["0X6EF4793C748A91FE"]="m", -- vise-validate: model-hash
+ ["0X914AF8E9B6FECCE3"]="m", -- vise-validate: model-hash
+ ["0XC7B77BD15CC17384"]="m", -- vise-validate: model-hash
+ ["0X964E50D3F75B1144"]="m", -- vise-validate: model-hash
+ ["0XA93C2854E630F77B"]="m", -- vise-validate: model-hash
+ ["0X90DF87A8D94DE4BF"]="m", -- vise-validate: model-hash
+ ["0X51EBB88A92DCC30F"]="m", -- vise-validate: model-hash
+ ["0X51CFBDC89C6EE592"]="m", -- vise-validate: model-hash
+ ["0X78C11A9CED47D7E7"]="m", -- vise-validate: model-hash
+ ["0X91E16AFB10DB2C21"]="m", -- vise-validate: model-hash
+ ["0X465ED9703A1AE839"]="m", -- vise-validate: model-hash
+ ["0XB46A7A512AEC747B"]="m", -- vise-validate: model-hash
+ ["0X22EAC394B6342FA6"]="m", -- vise-validate: model-hash
+ ["0X81E6E48724090CAA"]="m", -- vise-validate: model-hash
+ ["0X2A183FEB65E84A8C"]="m", -- vise-validate: model-hash
+ ["0X005EECF9D1881384"]="m", -- vise-validate: model-hash
+ ["0XB5B217768F8F56F3"]="f", -- vise-validate: model-hash
+ ["0XEA9D25B328B704A2"]="f", -- vise-validate: model-hash
+ ["0X9422FB1D88E2A39A"]="f", -- vise-validate: model-hash
+ ["0X4AD5BCB51F5CB232"]="f", -- vise-validate: model-hash
+ ["0X2AE01AB3BD591774"]="f", -- vise-validate: model-hash
+ ["0XC4FD3A3FE2340528"]="f", -- vise-validate: model-hash
+ ["0X0D4889A68A1D79FB"]="f", -- vise-validate: model-hash
+ ["0XDD02DB0F61E4BB6F"]="f", -- vise-validate: model-hash
+ ["0XF019A3A9EAB9C7A6"]="f", -- vise-validate: model-hash
+ ["0XD7BEF0BF9AEDC957"]="f", -- vise-validate: model-hash
+ ["0XF3084B25783C39DD"]="f", -- vise-validate: model-hash
+ ["0XF2CA0EC097A58133"]="f", -- vise-validate: model-hash
+ ["0X685A7BC525C8B5A6"]="f", -- vise-validate: model-hash
+ ["0X546CBE12770F487B"]="f", -- vise-validate: model-hash
+ ["0XDE1D6597D063F900"]="f", -- vise-validate: model-hash
+ ["0X3425175EA74EFAE5"]="f", -- vise-validate: model-hash
+ ["0X1D63DA0DCFA98A51"]="f", -- vise-validate: model-hash
+ ["0X5E5E9B0D7F28EAC6"]="f", -- vise-validate: model-hash
+ ["0X201823EAD37CAABA"]="f", -- vise-validate: model-hash
+ ["0X4150F805EB010711"]="f", -- vise-validate: model-hash
+ ["0X630E88BC4361AEE4"]="f", -- vise-validate: model-hash
+ ["0X3CC27AD79A486C74"]="f", -- vise-validate: model-hash
+ ["0X50A55E5898CE0814"]="f", -- vise-validate: model-hash
+ ["0X09BA59DF13C72376"]="f", -- vise-validate: model-hash
+ ["0XB54CFC21ABEA6939"]="f", -- vise-validate: model-hash
+ ["0X41E316B4BA5C867B"]="f", -- vise-validate: model-hash
+ ["0X1048F469DBFDC103"]="f", -- vise-validate: model-hash
+ ["0X46F6AEB31BF1C3B7"]="f", -- vise-validate: model-hash
+ ["0XD02DDECB51E0265D"]="f", -- vise-validate: model-hash
+ ["0X8818463C6FCC6F56"]="f", -- vise-validate: model-hash
+ ["0X37E46824DE0001A9"]="m", -- vise-validate: model-hash
+ ["0XFD8BE3600D59CC8B"]="m", -- vise-validate: model-hash
+ ["0X58F87C69C353258B"]="m", -- vise-validate: model-hash
+ ["0X5CAAD4E2E9561012"]="m", -- vise-validate: model-hash
+ ["0X769A205C4C5BB6D8"]="m", -- vise-validate: model-hash
+ ["0XBA0D6ADB776DB4E3"]="m", -- vise-validate: model-hash
+ ["0X508FB07AF4A65DF1"]="m", -- vise-validate: model-hash
+ ["0XAB8DF6C27B09EB9B"]="m", -- vise-validate: model-hash
+ ["0X184CA4D03E5B4CEC"]="m", -- vise-validate: model-hash
+ ["0XB1468C275B3AA945"]="m", -- vise-validate: model-hash
+ ["0X5BC5334BE8395BD4"]="m", -- vise-validate: model-hash
+ ["0XDFDE93EEE8CD92BF"]="m", -- vise-validate: model-hash
+ ["0X12DCF71CCF066620"]="m", -- vise-validate: model-hash
+ ["0X83860F12266B03B3"]="m", -- vise-validate: model-hash
+ ["0X96826311FB061B98"]="m", -- vise-validate: model-hash
+ ["0X18D9C65D3A007740"]="m", -- vise-validate: model-hash
+ ["0XC0052BC7EC88C1B7"]="m", -- vise-validate: model-hash
+ ["0X2B0598EE711CD280"]="m", -- vise-validate: model-hash
+ ["0X37FC1F5F3B522E62"]="m", -- vise-validate: model-hash
+ ["0X70831D2253DB2CA9"]="m", -- vise-validate: model-hash
+ ["0XF42F8E7F9018E224"]="m", -- vise-validate: model-hash
+ ["0X0323EA959DAF6D5C"]="m", -- vise-validate: model-hash
+ ["0XCDE2077F65E4A194"]="m", -- vise-validate: model-hash
+ ["0X4554DD7544D4916D"]="m", -- vise-validate: model-hash
+ ["0X652BA72A355CF8FF"]="m", -- vise-validate: model-hash
+ ["0X6DE7657E99FE7B11"]="m", -- vise-validate: model-hash
+ ["0XF4791E219BEC7B3F"]="m", -- vise-validate: model-hash
+ ["0XE04153C9461BA415"]="m", -- vise-validate: model-hash
+ ["0X1DAA0FB76A94FC2C"]="m", -- vise-validate: model-hash
+ ["0X667AC671EED6C152"]="m", -- vise-validate: model-hash
+ ["0XC0234446BB032630"]="m", -- vise-validate: model-hash
+ ["0XF383E91505DB5484"]="m", -- vise-validate: model-hash
+ ["0X09F52475B7518AE5"]="m", -- vise-validate: model-hash
+ ["0X6F4A92E77592F563"]="m", -- vise-validate: model-hash
+ ["0X0CEB8A08CC4A588D"]="m", -- vise-validate: model-hash
+ ["0X571CB5EC54825BA3"]="m", -- vise-validate: model-hash
+ ["0X72EDCE019BF2582F"]="m", -- vise-validate: model-hash
+ ["0X54F0EEC696D2072B"]="m", -- vise-validate: model-hash
+ ["0X66EC502F0BDDFF4B"]="m", -- vise-validate: model-hash
+ ["0XAA79F347A9714369"]="m", -- vise-validate: model-hash
+ ["0XCB89FE8D3EFFF135"]="m", -- vise-validate: model-hash
+ ["0XF219DFE10CD04895"]="m", -- vise-validate: model-hash
+ ["0X8663B8E201A1154E"]="m", -- vise-validate: model-hash
+ ["0XF99E6B8A815B692F"]="m", -- vise-validate: model-hash
+ ["0XAB10E1B5A2C138C2"]="m", -- vise-validate: model-hash
+ ["0X7DD2769E0DD4BB28"]="m", -- vise-validate: model-hash
+ ["0X0FEEE7C7C8773CBA"]="m", -- vise-validate: model-hash
+ ["0XA408011B02B9EB48"]="m", -- vise-validate: model-hash
+ ["0XBC385C3D47EC9E43"]="m", -- vise-validate: model-hash
+ ["0X26FC822C3A026846"]="m", -- vise-validate: model-hash
+ ["0X5BC796E8B41141BF"]="m", -- vise-validate: model-hash
+ ["0X83FF5A8681AE02E4"]="m", -- vise-validate: model-hash
+ ["0X84A9F662ACAE3344"]="m", -- vise-validate: model-hash
+ ["0X713815A915DB4A0A"]="m", -- vise-validate: model-hash
+ ["0X00541A3823676E19"]="m", -- vise-validate: model-hash
+ ["0XF4F1A9B893D39366"]="m", -- vise-validate: model-hash
+ ["0X0BA6FE494DC3D7F6"]="m", -- vise-validate: model-hash
+ ["0XC8A72FCB66182B48"]="m", -- vise-validate: model-hash
+ ["0X3B629271B16A085E"]="m", -- vise-validate: model-hash
+ ["0XE5C46BAB542BB8BD"]="m", -- vise-validate: model-hash
+ ["0X5ACA211F33D16BFC"]="m", -- vise-validate: model-hash
+ ["0X7A6604249727B63F"]="m", -- vise-validate: model-hash
+ ["0X86F6FD1D6950BF3D"]="m", -- vise-validate: model-hash
+ ["0X57703B892E19BFB7"]="m", -- vise-validate: model-hash
+ ["0X91D8F38C82134E06"]="m", -- vise-validate: model-hash
+ ["0X6711F5ABD530E273"]="m", -- vise-validate: model-hash
+ ["0X8C57769D1D726E6B"]="m", -- vise-validate: model-hash
+ ["0XA4A95D087FC214C7"]="m", -- vise-validate: model-hash
+ ["0X993BEC8441505093"]="m", -- vise-validate: model-hash
+ ["0XF65CF1AC7DC16C98"]="m", -- vise-validate: model-hash
+ ["0X85F69C3C3D65AC85"]="m", -- vise-validate: model-hash
+ ["0X5EB0C3D67A516C3F"]="m", -- vise-validate: model-hash
+ ["0XE5D48559DA4B2D16"]="m", -- vise-validate: model-hash
+ ["0XE1CDD04DE0213000"]="m", -- vise-validate: model-hash
+ ["0XA47DE0E40EE068B9"]="m", -- vise-validate: model-hash
+ ["0X4C079BC4A2674BAF"]="m", -- vise-validate: model-hash
+ ["0X7834B50D7FF3A5D5"]="m", -- vise-validate: model-hash
+ ["0XBBF66301592A7E7B"]="m", -- vise-validate: model-hash
+ ["0XF5C24662824E1265"]="m", -- vise-validate: model-hash
+ ["0XAD10AAE9DA5F8EBE"]="m", -- vise-validate: model-hash
+ ["0X638A89A1F420648D"]="m", -- vise-validate: model-hash
+ ["0X28E6911AA3EBBD5F"]="m", -- vise-validate: model-hash
+ ["0X88D6FA86FC219BDF"]="m", -- vise-validate: model-hash
+ ["0X5A0497EC33AB8534"]="m", -- vise-validate: model-hash
+ ["0X3433B26537A1CD30"]="m", -- vise-validate: model-hash
+ ["0X4059BDCFE769DB69"]="m", -- vise-validate: model-hash
+ ["0X041159A5E65ED72E"]="m", -- vise-validate: model-hash
+ ["0X13BB5F7616899F6D"]="m", -- vise-validate: model-hash
+ ["0XF8BC61E07CA8A431"]="m", -- vise-validate: model-hash
+ ["0X68C7E4E2F56CE1FC"]="m", -- vise-validate: model-hash
+ ["0X885AFD55813398D7"]="m", -- vise-validate: model-hash
+ ["0XB2E0D4CE7C575834"]="m", -- vise-validate: model-hash
+ ["0X8722B2CE665EBC7D"]="m", -- vise-validate: model-hash
+ ["0X6BAFD28370729341"]="m", -- vise-validate: model-hash
+ ["0XF404154F7CFDECAE"]="m", -- vise-validate: model-hash
+ ["0X6BF4635CB7E301F1"]="m", -- vise-validate: model-hash
+ ["0X11CE72690BB236BC"]="m", -- vise-validate: model-hash
+ ["0XD9A837F1D496EC8B"]="m", -- vise-validate: model-hash
+ ["0X72EAD4A78A790245"]="m", -- vise-validate: model-hash
+ ["0XA5899E852304550D"]="m", -- vise-validate: model-hash
+ ["0X4E46D678EEEE7C6B"]="m", -- vise-validate: model-hash
+ ["0X4E3AFE31326EF34F"]="m", -- vise-validate: model-hash
+ ["0X435EA93D343CEADF"]="m", -- vise-validate: model-hash
+ ["0X65A0119E29FDFD3D"]="m", -- vise-validate: model-hash
+ ["0X47D9A5DFD9A84B30"]="m", -- vise-validate: model-hash
+ ["0X7B8A22FFC29A1CE8"]="m", -- vise-validate: model-hash
+ ["0XE4E40736E366D491"]="m", -- vise-validate: model-hash
+ ["0X05FE32FB3876D61D"]="f", -- vise-validate: model-hash
+ ["0X7CA631FEDD1F9B70"]="f", -- vise-validate: model-hash
+ ["0X4F33141A79CA42D0"]="f", -- vise-validate: model-hash
+ ["0XF591D57CA7291F83"]="f", -- vise-validate: model-hash
+ ["0X99EA21C3B0BE2844"]="f", -- vise-validate: model-hash
+ ["0X2C78F1C4056EE13E"]="f", -- vise-validate: model-hash
+ ["0X80D3186FC1F96441"]="f", -- vise-validate: model-hash
+ ["0X827FF68130417CB7"]="f", -- vise-validate: model-hash
+ ["0X506F93720E2547A7"]="f", -- vise-validate: model-hash
+ ["0X0B2A5CF2B5C3D28E"]="f", -- vise-validate: model-hash
+ ["0XA70452C925BAA5D9"]="f", -- vise-validate: model-hash
+ ["0X7D88EFD1D9BAE4C3"]="f", -- vise-validate: model-hash
+ ["0XA99F4B3784DEBDE5"]="f", -- vise-validate: model-hash
+ ["0X9824348C99DA94E6"]="f", -- vise-validate: model-hash
+ ["0X872A674D5464C840"]="f", -- vise-validate: model-hash
+ ["0X1F93A5F275DCAD4F"]="f", -- vise-validate: model-hash
+ ["0X9DB220E22D48BF05"]="f", -- vise-validate: model-hash
+ ["0XE91FB772340E3BF0"]="f", -- vise-validate: model-hash
+ ["0X18D8BBD5CD2EBEB3"]="f", -- vise-validate: model-hash
+ ["0XF6E82ABD22D81EF5"]="f", -- vise-validate: model-hash
+ ["0X905BF737B7E5595C"]="f", -- vise-validate: model-hash
+ ["0X58130CFE9073CD8A"]="f", -- vise-validate: model-hash
+ ["0X34AC974D6DDD663E"]="f", -- vise-validate: model-hash
+ ["0X71458D0B04B43BE6"]="f", -- vise-validate: model-hash
+ ["0X41888B07BD8B3031"]="f", -- vise-validate: model-hash
+ ["0X63A2CEF9521D27BA"]="f", -- vise-validate: model-hash
+ ["0X5A95686321A9CFF1"]="f", -- vise-validate: model-hash
+ ["0XE81F045CEE8719B0"]="f", -- vise-validate: model-hash
+ ["0X2BCA866CE8670F3E"]="f", -- vise-validate: model-hash
+ ["0X33306C8F7A86F8F4"]="f", -- vise-validate: model-hash
+ ["0X99639DB7E96597F0"]="f", -- vise-validate: model-hash
+ ["0X14025792E77E3CF0"]="f", -- vise-validate: model-hash
+ ["0XB18C7DFA250214B5"]="f", -- vise-validate: model-hash
+ ["0X359C45C3DC9C9E9C"]="f", -- vise-validate: model-hash
+ ["0XCD310BA7B5C219B3"]="f", -- vise-validate: model-hash
+ ["0XAC9A0A25B567AAB7"]="f", -- vise-validate: model-hash
+ ["0XFB806F134509460B"]="f", -- vise-validate: model-hash
+ ["0XA2BA3CCB97F41210"]="f", -- vise-validate: model-hash
+ ["0X483635CCC1296F3E"]="f", -- vise-validate: model-hash
+ ["0XACBC61BD43E88850"]="f", -- vise-validate: model-hash
+ ["0X171BBB1E365E64B6"]="f", -- vise-validate: model-hash
+ ["0X5398651FC7A6673A"]="f", -- vise-validate: model-hash
+ ["0X94AF382998D663C9"]="f", -- vise-validate: model-hash
+ ["0X71AC77A32783D779"]="f", -- vise-validate: model-hash
+ ["0XA8C8F280C3E37979"]="f", -- vise-validate: model-hash
+ ["0X9EFD162BA8F1B7BD"]="f", -- vise-validate: model-hash
+ ["0X6C7F0ABD02029174"]="f", -- vise-validate: model-hash
+ ["0X27BC7450A8632E33"]="f", -- vise-validate: model-hash
+ ["0X3586DA97ECCB1157"]="f", -- vise-validate: model-hash
+ ["0X1855814DDC316D73"]="f", -- vise-validate: model-hash
+ ["0XEB88A59C0549B401"]="f", -- vise-validate: model-hash
+ ["0X8F1DD017599745F8"]="f", -- vise-validate: model-hash
+ ["0X21B70666A2511C22"]="f", -- vise-validate: model-hash
+ ["0XA6FFE863FF226DFF"]="f", -- vise-validate: model-hash
+ ["0X033F17DF59F39F96"]="f", -- vise-validate: model-hash
+ ["0XC344FDF0550B8B3F"]="f", -- vise-validate: model-hash
+ ["0XB0C91B609AD453A2"]="f", -- vise-validate: model-hash
+ ["0X3D4B2FC9141785F8"]="f", -- vise-validate: model-hash
+ ["0XE431F192B66BE61B"]="f", -- vise-validate: model-hash
+ ["0X2F494440329FBCE4"]="f", -- vise-validate: model-hash
+ ["0XF6D07DE836D2458B"]="f", -- vise-validate: model-hash
+ ["0XF7B3837E7A3C51AE"]="f", -- vise-validate: model-hash
+ ["0X97B7F23250C42101"]="f", -- vise-validate: model-hash
+ ["0XD4CB29AF7A2C9401"]="f", -- vise-validate: model-hash
+ ["0XAC4BAF73C30F4990"]="f", -- vise-validate: model-hash
+ ["0X0E4114F83AB8AB04"]="f", -- vise-validate: model-hash
+ ["0X838AC83CAF02AAB8"]="f", -- vise-validate: model-hash
+ ["0X501AD647ECB69ED3"]="f", -- vise-validate: model-hash
+ ["0X390CD50055AC909D"]="f", -- vise-validate: model-hash
+ ["0XEF9BB1AE64C02BEA"]="f", -- vise-validate: model-hash
+ ["0XB6171446A59A68CF"]="f", -- vise-validate: model-hash
+ ["0X88CAB7C4D35409AE"]="f", -- vise-validate: model-hash
+ ["0X645A3B4D3E92A13A"]="f", -- vise-validate: model-hash
+ ["0X57E4F75D5A2B348A"]="f", -- vise-validate: model-hash
+ ["0XE913EF7DC1E531BA"]="f", -- vise-validate: model-hash
+ ["0X4ACFECFA3CF153A2"]="f", -- vise-validate: model-hash
+ ["0X917DED854616C69E"]="f", -- vise-validate: model-hash
+ ["0X42B4931CBE72B2E3"]="f", -- vise-validate: model-hash
+ ["0X2150BE95D2792715"]="f", -- vise-validate: model-hash
+ ["0X727E1C14C82878A3"]="f", -- vise-validate: model-hash
+ ["0XD80E285D1861B2DA"]="f", -- vise-validate: model-hash
+ ["0X1B71C0464B576133"]="f", -- vise-validate: model-hash
+ ["0X9A3A5AAAEE35D3E4"]="f", -- vise-validate: model-hash
+ ["0X8C3E134C5C6799EE"]="f", -- vise-validate: model-hash
+ ["0XCC485E52964117DD"]="f", -- vise-validate: model-hash
+ ["0X307FDBB5E2D7B09B"]="f", -- vise-validate: model-hash
+ ["0X8050969BEB47098F"]="f", -- vise-validate: model-hash
+ ["0X6DB272CD165157FA"]="f", -- vise-validate: model-hash
+ ["0X462CA4008CE9CB29"]="f", -- vise-validate: model-hash
+ ["0X42F8BE656D5B90EA"]="f", -- vise-validate: model-hash
+ ["0X8CFEEB080B4BD49E"]="f", -- vise-validate: model-hash
+ ["0XF40449ACF1E3BEE4"]="f", -- vise-validate: model-hash
+ ["0XC6ED32E34FA2199E"]="f", -- vise-validate: model-hash
+ ["0X40022E97995816F1"]="f", -- vise-validate: model-hash
+ ["0XFBC6586561543E14"]="f", -- vise-validate: model-hash
+ ["0X8B01C97D337A33A0"]="f", -- vise-validate: model-hash
+ ["0X89E2DCBE8C0DADB4"]="f", -- vise-validate: model-hash
+ ["0XBF0D36F6D7DFAC0E"]="f", -- vise-validate: model-hash
+ ["0X5937DFEB3631FAB4"]="f", -- vise-validate: model-hash
+ ["0X1004A37EAECC10A3"]="f", -- vise-validate: model-hash
+}
+function Dispatch.candidate(t,at)
+ local function reject(k) t.stats[k]=(t.stats[k] or 0)+1;return nil end
+ local i=t.scan;t.scan+=1
+ local angle=i*2.399963+(t.round-1)*.77
+ local radius=({22,42,65,32,85,54,97,72})[1+i%8]
+ local q=xyz(at.x+math.cos(angle)*radius,at.y+math.sin(angle)*radius,at.z)
+ if i%3~=0 then
+  local node,hd=Dispatch.node(q.x,q.y,q.z)
+  if node then local d=if i%3==1 then 7 else -7;q=xyz(node.x+d*math.cos(hd),node.y+d*math.sin(hd),node.z) end
+ end
+ local h=closest(q,if i%3==0 then 16 else 18)
+ if not h then return reject("empty") end
+ if h==t.p or h==t.lastAmbient or t.ambientSeen[h] then return reject("repeat") end
+ t.ambientSeen[h]=true
+ if not alive(h) or valid(vehicle(h)) then return reject("vehicleOrDead") end
+ if not Dispatch.civilians[model(h)] then
+  if (t.stats.model or 0)<3 then vise.log("[taxi] SCAN excluded model="..model(h)) end
+  return reject("model")
+ end
+ if n("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)~=false then return reject("mission") end
+ if n("PED::IS_PED_A_PLAYER","h->b",h)~=false then return reject("player") end
+ if n("PED::IS_PED_ON_FOOT","h->b",h)~=true then return reject("notWalking") end
+ if n("ENTITY::IS_ENTITY_VISIBLE","h->b",h)~=true then return reject("hidden") end
+ if n("PED::IS_PED_FLEEING","h->b",h)~=false or n("PED::IS_PED_RAGDOLL","h->b",h)~=false or n("PED::IS_PED_IN_COMBAT","h,h->b",h,t.p)~=false or speed(h)>2.3 then return reject("unsafe") end
+ local spot=pos(h);if not spot or distance(at,spot)<14 or distance(at,spot)>115 then return reject("range") end
+ local road,head=Dispatch.node(spot.x,spot.y,spot.z)
+ if not road then return reject("noNode") end
+ if distance(road,spot)>18 then return reject("farRoad") end
+ if math.abs(spot.z-road.z)>1.7 then return reject("height") end
+ if distance(road,at)<10 then return reject("nearTaxi") end
+ local lateral=(spot.x-road.x)*math.cos(head)+(spot.y-road.y)*math.sin(head)
+ if math.abs(lateral)<2.5 then return reject("lane") end
+ return h,spot,road,head
+end
+-- Confirmed past boarding areas, not passenger positions. Never route to a fabricated rider.
+function Dispatch.guide(t,at)
+ if t.searchZone then
+  if distance(at,t.searchZone)<45 then
+   gps(nil);t.failedArea=t.searchZone;t.searchZone=nil;t.noGuideUntil=t.shift.age+3
+   vise.log("[taxi] search area reached")
+  end
+  return
+ end
+ if t.shift.age<(t.noGuideUntil or 0) or t.shift.age-t.searchStarted<2 then return end
+ t.noGuideUntil=t.shift.age+2
+ local best,limit=nil,2500
+ local function consider(q)
+  local d=distance(at,q)
+  if d>130 and d<limit and (not t.failedArea or distance(q,t.failedArea)>140) then best=q;limit=d end
+ end
+ for _,q in ipairs(t.hubs or {}) do consider(q) end
+ if not best then
+  consider(xyz(-2101.93,-5584.10,5.03));consider(xyz(-3068.38,-6568.96,3.94))
+ end
+ if best and gps(best,false) then
+  t.searchZone=best
+  vise.log(string.format("[taxi] search area %.0fm, not a confirmed pickup",limit))
+ end
+end
+function Dispatch.scan(t)
+ if t.modelRequested then optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false end
+ t.phase="ambient";t.time=0;t.poll=0;t.max=3;t.scan=0;t.ambientSeen={};t.stats={};t.round=1
+ t.chatted=false;t.warned=false;t.rushed=false
+ t.searchStarted=t.searchStarted or t.shift.age
+ t.nextTry=.35
+ vise.log("[taxi] parallel pickup search")
+end
+function Dispatch.scanReport(t)
+ local out={}
+ for k,v in pairs(t.stats) do table.insert(out,k.."="..v) end
+ vise.log("[taxi] SCAN "..t.round.." probes="..t.scan.." "..table.concat(out," "))
+end
 local function requestClient(t,why)
  if t.modelRequested then
   optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false
@@ -1766,11 +2275,11 @@ local function relocate(t,at,why)
  if t.siteTries>=6 then
   if why=="no_sidewalk" or why=="pickup_occupied" or why=="too_close" then
    vise.log("[taxi] pickup sites exhausted; keeping shift active")
-   retry(t,tr(why),false);return
+   retry(t,tr(why),false);t.max=1;return
   end
   pickupFailure(t,tr(why));return
  end
- t.phase="prepare";t.time=0;t.max=12;t.poll=.45;t.queueRetries=0
+ t.phase="prepare";t.time=0;t.max=12;t.poll=.15;t.queueRetries=0
  local nextPos,h=point(at,math.max(155,t.level.pickup*(.78^t.siteTries)),t.pick,PICKUP_MIN_DISTANCE)
  if nextPos then t.pick,t.heading=nextPos,h end
 end
@@ -1830,6 +2339,14 @@ local function checkPassengers(t,at,k,dt)
  end
  return true
 end
+-- Session-local IDs pair the intent with its readback, even across shifts.
+local transactionId=0
+local function walletCall(delta)
+ local ok,value=optional("VISE::_ADD_CASH","u32,i64->i64",WALLET,delta)
+ local amount=if ok then tonumber(value) else nil
+ if amount and amount>=0 and amount<math.huge then return amount end
+ return nil
+end
 local function pay(t)
  -- Never retry a write with an uncertain result. On success, cash is booked before stats.
  if t.paid then return end
@@ -1839,11 +2356,25 @@ local function pay(t)
  if TEST_MODE then
   settle(t,q);retry(t,"TEST  +$"..reward,false);return
  end
- local ok,balance=optional("VISE::_ADD_CASH","u32,i64->i64",WALLET,reward)
- local amount=ok and tonumber(balance)
- if not amount or amount<0 then endShift(tr("payment_unconfirmed")); return end
+ transactionId+=1
+ local before=walletCall(0)
+ local id="[taxi] TX id="..transactionId
+ vise.log(id.." status=BEGIN fare="..(profile.done+1).." expected="..reward.." tip="..tip.." before="..tostring(before or "NA"))
+ local reported=walletCall(reward) -- sole write; both zero calls are reads
+ local after=walletCall(0)
+ local delta=if before and after then after-before else nil
+ local gap=if delta then delta-reward else nil
+ local status="OK"
+ if not reported then status="FAILED"
+ elseif (gap and gap~=0) or (after and after~=reported) or (before and reported~=before+reward) then status="MISMATCH"
+ elseif not delta then status="UNVERIFIED" end
+ vise.log(id.." status="..status.." expected="..reward.." before="..tostring(before or "NA").." reported="..tostring(reported or "NA").." after="..tostring(after or "NA").." delta="..tostring(delta or "NA").." gap="..tostring(gap or "NA"))
+ if status=="FAILED" or status=="MISMATCH" then endShift(tr("payment_unconfirmed"));return end
  settle(t,q);save()
  retry(t,tr("payment",reward,tip,t.comfort,profile.done,profile.earned),false)
+end
+local function taxiModel(m)
+ return m==hash("stanierg2") or m==hash("minivan") or m==hash("allander") or m==hash("vivanite") or m==hash("granger")
 end
 local function start(p,at)
  if not p or not at then hint(tr("story_driver")); return end
@@ -1851,7 +2382,8 @@ local function start(p,at)
  local v=vehicle(p)
  if not exists(v) or seat(v,-1)~=p then hint(tr("driver")); return end
  local m=model(v)
- if m~=hash("stanierg2") and m~=hash("minivan") then hint(tr("vehicle")); return end
+ if not taxiModel(m) then hint("Taxi: Stanier G2 / Sojourn / Allander / Vivanite / Granger"); return end
+ vise.log("[taxi] accepted model="..m)
  local roof=n("VEHICLE::_GET_LIGHTS_STATE","h,u32->b",v,ROOFLIGHT)
  if REQUIRE_TAXI_LIGHT and not roof then hint(tr("rooflight")); return end
  local missing={}
@@ -1971,6 +2503,8 @@ local function tick(dt)
  t.lost=0
  if wanted(p)>0 then endShift(tr("police_lost")); if profile.streak>0 then profile.streak=0;save() end; return end
  local v=t.v; local k=speed(v); at=pos(v) or at;t.carPos=at
+ nav.watch(dt)
+ Dispatch.cache(t,at)
  t.time+=dt
  if t.phase=="dispatch" then
   if t.time>=t.max then t.paid=false;local started,reason=nextContract(t,at);if not started then endShift(reason or tr("no_route")) end end; return
@@ -1986,6 +2520,9 @@ local function tick(dt)
    t.seatedFor+=dt
    if t.seatedFor<.12 then return end
    t.seat=actual;t.pickupFailures=0
+   if t.ambient and not t.reboarded and t.pickRoad then
+    t.hubs=t.hubs or {};table.insert(t.hubs,t.pickRoad);if #t.hubs>6 then table.remove(t.hubs,1) end
+   end
    if not t.reboarded then speak(t,"arrival",true) end
    t.health=n("VEHICLE::GET_VEHICLE_BODY_HEALTH","h->f32",v)
    routing(t);depart(t,at);return
@@ -2017,6 +2554,14 @@ local function tick(dt)
   if t.phase=="exit" then retry(t,tr("timeout"),false)
   elseif t.phase=="model" then requestClient(t,"previous model timed out")
   elseif t.phase=="spawn" then pickupFailure(t,tr("spawn_missing"))
+  elseif t.phase=="ambient" then
+   Dispatch.scanReport(t)
+   if t.modelRequested then optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false end
+   local q,h=point(at,185,nil,PICKUP_MIN_DISTANCE)
+   if q then
+    t.pick=q;t.heading=h;t.phase="prepare";t.siteTries=0;t.queueRetries=0;t.time=0;t.max=12;t.poll=0
+    vise.log("[taxi] retry creation on nearby road")
+   else Dispatch.scan(t) end
   elseif t.phase=="routing" then
    if not t.dropPlan then vise.log(string.format("[taxi] range rank=%d requested=%.0fm selected=none probes=%d",t.rank,t.radius,t.routeTries)) end
    retry(t,if t.routeWarned then tr("route_blocked") else tr("no_curb"),false)
@@ -2031,6 +2576,7 @@ local function tick(dt)
   for j=#t.templates,2,-1 do
    local i=math.random(j);t.templates[j],t.templates[i]=t.templates[i],t.templates[j]
   end
+  if t.lastReject and hash(t.templates[1])==t.lastReject then t.templates[1],t.templates[2]=t.templates[2],t.templates[1] end
   t.spawn=spawn;t.spawnHead=head
   t.chatted=false;t.warned=false;t.rushed=false
   requestClient(t,"pickup")
@@ -2050,22 +2596,75 @@ local function tick(dt)
   local spawn=t.spawn
   if closest(spawn,8) then relocate(t,at,"pickup_occupied");return end
   local ok,accepted=optional("VISE::_CREATE_PED","u64,v3,f32->i32",t.riderHash,spawn.x,spawn.y,spawn.z,t.spawnHead)
-  if ok and accepted==0 and t.queueRetries<5 then t.queueRetries+=1;t.poll=t.time+.5;return end
+  if ok and accepted==0 and t.queueRetries<2 then t.queueRetries+=1;t.poll=t.time+.14;return end
+  if ok and accepted==0 then t.lastReject=t.riderHash;Dispatch.scan(t);return end
   if not ok or accepted~=1 then pickupFailure(t,tr("create_refused"));return end
   local group=if t.templates[t.templateTry]:sub(1,4)=="a_f_" then "f" else "m"
   t.speaker=cast[group][rotate(group,#cast[group])]
   vise.log(string.format("[taxi] template ready %s after %.2fs",t.riderHash,t.time))
   t.phase="spawn";t.time=0;t.max=14;t.poll=0
   vise.log("[taxi-leonida-service] Création client acceptée : "..t.riderHash)
- elseif t.phase=="spawn" then
-  if t.time<t.poll then return end;t.poll=t.time+0.15
-  local rider=closest(t.spawn,3)
-  if not rider or rider==p or not alive(rider) or model(rider)~=t.riderHash then return end
-  t.rider=rider;t.phase="waiting";t.time=0;t.max=math.max(45,Dispatch.length(at,t.pick)/9+38);t.hold=0
-  optional("ENTITY::SET_ENTITY_VISIBLE","h,b->",rider,true)
-  optional("ENTITY::SET_ENTITY_ALPHA","h,i32,b->",rider,255,false)
-  n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",rider,true,true);calmEvents(rider,true)
-  optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false
+ elseif t.phase=="spawn" or t.phase=="ambient" then
+  if t.time<t.poll then return end
+  local rider
+  if t.phase=="ambient" then
+   Dispatch.guide(t,at)
+   -- Never re-submit after a task was accepted. Rotate models on explicit 0 only.
+   if t.time>=t.nextTry and (t.modelRequested or t.templateTry<#t.templates) and distance(at,t.pick)>=PICKUP_MIN_DISTANCE and distance(at,t.pick)<500 then
+    if not t.modelRequested then
+     t.templateTry+=1;t.riderHash=hash(t.templates[t.templateTry])
+     t.modelRequested=optional("STREAMING::REQUEST_MODEL","u64->",t.riderHash)
+     t.tryExpiry=t.time+.65;t.nextTry=t.time+.08
+    else
+     local checked,ready=optional("STREAMING::HAS_MODEL_LOADED","u64->b",t.riderHash)
+     if checked and ready and not closest(t.spawn,8) then
+      local ok,res=optional("VISE::_CREATE_PED","u64,v3,f32->i32",t.riderHash,t.spawn.x,t.spawn.y,t.spawn.z,t.spawnHead)
+      vise.log("[taxi] parallel create "..t.riderHash.." result="..tostring(res))
+      if ok and res==1 then
+       local group=if t.templates[t.templateTry]:sub(1,4)=="a_f_" then "f" else "m"
+       t.speaker=cast[group][rotate(group,#cast[group])]
+       if t.searchZone then gps(nil);t.searchZone=nil end
+       t.phase="spawn";t.time=0;t.max=14;t.poll=0;return
+      end
+      t.lastReject=t.riderHash
+     end
+     if ready or not checked or t.time>=t.tryExpiry then
+      optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false;t.nextTry=t.time+.5
+     else t.nextTry=t.time+.1 end
+    end
+   end
+   if t.scan>=96 then
+    Dispatch.scanReport(t);t.round+=1;t.scan=0;t.ambientSeen={};t.stats={}
+   end
+   t.poll=t.time+.04
+   local ok,h,spot,road,head
+   for _=1,4 do
+    ok,h,spot,road,head=pcall(Dispatch.candidate,t,at)
+    if not ok or h or t.scan>=96 then break end
+   end
+   if not ok then vise.log("[taxi] SCAN unavailable "..tostring(h));pickupFailure(t,tr("create_refused"));return end
+   if not h then return end
+   local group=Dispatch.civilians[model(h)]
+   if not group or n("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)~=false then return end
+   n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",h,true,false)
+   if n("ENTITY::IS_ENTITY_A_MISSION_ENTITY","h->b",h)~=true then t.stats.claim=(t.stats.claim or 0)+1;return end
+   if t.modelRequested then optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false end
+   t.rider=h;t.ambient=true;t.lastAmbient=h;rider=h
+   t.pick=road;t.pickRoad=road;t.heading=head;t.spawn=spot;t.spawnHead=head;t.riderHash=model(h)
+   t.speaker=cast[group][rotate(group,#cast[group])]
+   vise.log(string.format("[taxi] AMBIENT selected model=%s scan=%.2fs probes=%d",t.riderHash,t.time,(t.round-1)*96+t.scan))
+  else
+   t.poll=t.time+.15
+   rider=closest(t.spawn,3)
+   if not rider or rider==p or not alive(rider) or model(rider)~=t.riderHash then return end
+   t.rider=rider
+   optional("ENTITY::SET_ENTITY_VISIBLE","h,b->",rider,true)
+   optional("ENTITY::SET_ENTITY_ALPHA","h,i32,b->",rider,255,false)
+   n("ENTITY::SET_ENTITY_AS_MISSION_ENTITY","h,b,b->",rider,true,true)
+   optional("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED","u64->",t.riderHash);t.modelRequested=false
+  end
+  t.searchZone=nil;t.phase="waiting";t.time=0;t.max=math.max(45,Dispatch.length(at,t.pick)/9+38);t.hold=0
+  calmEvents(rider,true)
   optional("TASK::TASK_STAND_STILL","h,i32->",rider,math.ceil(t.max*1000))
   if not gps(t.spawn or t.pick,true) then endShift(tr("pickup_cancelled"));return end
   t.zone=Dispatch.zone(t.pick)
@@ -2083,6 +2682,9 @@ local function tick(dt)
   speak(t,"pickup",true)
  elseif t.phase=="waiting" then
   if not alive(t.rider) then pickupFailure(t,tr("npc_gone"));return end
+  if not t.preview and t.kind~=1 and t.kind~=5 and t.routeTries<3 and t.time>=t.planPoll then
+   t.routeTries+=1;t.planPoll=t.time+.35;t.preview=roadPlan(t,t.pick,t.radius)
+  end
   local gap=distance(at,t.pick)
   local spot=if gap<45 then pos(t.rider) else nil
   if spot and not t.signal then
@@ -2094,8 +2696,7 @@ local function tick(dt)
    if spot and ownWaypoint and t.pulse>=(t.markerTick or 0) then
     t.markerTick=t.pulse+.35
     if t.lastMarker and distance(spot,t.lastMarker)>1 and distance(spot,t.pick)<=22 then
-     local ok,moved=optional("MAP::SET_BLIP_COORDS","i32,v3->b",ownWaypoint,spot.x,spot.y,spot.z)
-     if ok and moved then t.lastMarker=spot end
+     if nav.move(spot) then t.lastMarker=spot end
     end
    end
   end
@@ -2115,7 +2716,7 @@ local function tick(dt)
   if t.preview and Dispatch.node(t.preview.at.x,t.preview.at.y,t.preview.at.z) and distance(at,t.preview.at)>=t.preview.minimum+32 and distance(at,t.preview.at)<=t.radius*1.15 then
    t.dropPlan=t.preview;t.dropPlan.origin=at;t.dropPlan.stamp=0;t.routeTries=1
   end
-  t.preview=nil;t.phase="board";t.time=0;t.max=22
+  t.preview=nil;t.planPoll=0;t.phase="board";t.time=0;t.max=22
   n("TASK::TASK_ENTER_VEHICLE","h,h,i32,i32,f32,i32->",t.rider,v,18000,t.seat,1,0)
   brief(t,tr("boarding"))
  elseif t.phase=="routing" then
@@ -2236,11 +2837,14 @@ local function state(t)
  local seconds=if i==10 then 5-t.lost elseif t.phase=="dispatch" then t.max-t.time elseif i==2 or i==5 or i==7 or i==13 then t.max-t.time else nil
  local left=seconds and math.max(0,math.ceil(seconds))
  local clock=left and string.format("%02d:%02d",math.floor(left/60),left%60) or "--:--"
- local dest=if i==2 then t.pick elseif i==5 then t.target else nil
+ local dest=if i==2 then t.pick elseif i==5 then t.target elseif i==1 then t.searchZone else nil
  local meters=dest and t.carPos and distance(t.carPos,dest)
  local dist=if not meters then "" elseif meters>=1000 then string.format("%.1f km",meters/1000) else string.format("%.0f m",meters)
  local stage=if i==5 then string.format("  %d/%d",t.stage,t.level.stops) else ""
  local action=if i==5 and meters and meters>35 then "GPS" else l[i]
+ if t.searchZone and i==1 then
+  action=if activeLocale=="fr" then "Zone de recherche GPS" elseif activeLocale=="en" then "Search area GPS" else l[1].." GPS"
+ end
  if i==12 then action=l[6] elseif i==13 then action=stopText()[t.reason].." / "..stopText()[3] elseif i==14 then action=stopText()[4] end
  if i==15 then action=trip()[6]
  elseif i==13 and t.kind==2 then action=trip()[if t.time<13 then 7 else 8]
@@ -2259,30 +2863,41 @@ local gold,white,mint,red,dim={1,.76,.22},{.98,.98,1},{.32,.91,.74},{1,.33,.29},
 local ink,rail={.035,.055,.095},{.18,.23,.30}
 local digits={['0']='abcdef',['1']='bc',['2']='abdeg',['3']='abcdg',['4']='bcfg',['5']='acdfg',['6']='acdefg',['7']='abc',['8']='abcdefg',['9']='abcdfg',['-']='g'}
 local segments={a={1,0,14,3},b={14,2,3,13},c={14,17,3,13},d={1,29,14,3},e={0,17,3,13},f={0,2,3,13},g={1,14.5,14,3}}
-local function drawPanel()
+local function readHudScale()
+ local ok,v=pcall(function() return vise.storage.get("hud_scale") end)
+ return if ok and type(v)=="number" and v==v and math.abs(v)<math.huge then math.clamp(v,.75,2) else 1
+end
+local hudScale=readHudScale()
+vise.log("[taxi] HUD scale: "..hudScale.." / Ctrl+Up, Ctrl+Down, Ctrl+0")
+local function panelScale(w,h,fh)
+ local base=math.max(math.clamp(h/1000,.84,1.65),fh/19)
+ return math.min(base*hudScale,h*.9/426,w*.92/420)
+end
+local function drawPanel(scale,font)
+ local function measure(str) return ui.measure_text(str,font) end
  local w,h=ui.viewport_size()
  if w<400 or h<520 then return end
  local t=session
  local note=flashTime>0 and flash or nil
  if t and t.result then note=nil end
  if not t and not note and not report then hudAge=0;return end
- local _,fh=ui.measure_text("TAXI")
+ local _,fh=measure("TAXI")
  if not fh or fh<=0 then return end
- local s=math.max(math.clamp(h/1000,.84,1.65),fh/19)
+ local s=math.max(scale,fh/19)
  local width=math.min(w-32,math.max(342*s,fh*22))
- local x,y=w-width-math.min(0.035*w,64),h*.065
+ local x,y=math.max(8,w-width-math.min(0.035*w,64)),h*.065
  local pad=15*s;local inner=width-2*pad
  local function box(a,b,c,d,col,alpha,r)
   if c>0 then ui.draw_rect(x+a,y+b,c,d,col[1],col[2],col[3],alpha or 1,r or 0) end
  end
  local function text(a,b,str,col,right)
-  local tw=ui.measure_text(str)
-  ui.draw_text(x+a-(right and tw or 0),y+b,str,col[1],col[2],col[3],1)
+  local tw=measure(str)
+  ui.draw_text(x+a-(right and tw or 0),y+b,str,col[1],col[2],col[3],1,font)
  end
  local function wrap(str)
   local rows={};local line=""
   for ch in str:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-   if ui.measure_text(line..ch)>inner then
+   if measure(line..ch)>inner then
     local prefix,tail=line:match("^(.+) (.-)$")
     if not prefix or #prefix<#line*.55 then prefix,tail=line,"" end
     table.insert(rows,prefix);line=tail
@@ -2294,11 +2909,11 @@ local function drawPanel()
  local rows=note and wrap(note) or {}
  local wds=words()
  local function pair(row,left,right,color)
-  local limit=inner-ui.measure_text(right)-8*s
-  if ui.measure_text(left)>limit then
+  local limit=inner-measure(right)-8*s
+  if measure(left)>limit then
    local short=""
    for ch in left:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-    if ui.measure_text(short..ch.."..")>limit then break end
+    if measure(short..ch.."..")>limit then break end
     short..=ch
    end
    left=short..".."
@@ -2332,13 +2947,18 @@ local function drawPanel()
   hudAge=0;return
  end
  local base=if t and t.person then 279*s elseif t then 155*s else 0
+ local capacity=math.max(0,math.floor((h-y-base-pad*1.7-8)/(fh+3)))
+ if #rows>capacity then
+  while #rows>capacity do table.remove(rows) end
+  if capacity>0 then rows[capacity]="..." end
+ end
  local total=base+(note and (#rows*(fh+3)+pad*1.7) or 0)
  box(0,0,width,total,ink,.92,9*s);box(0,0,4*s,total,gold,1,2*s)
  if t then
   local action,clock,dist,sec,index,l=state(t)
   local tint=if index==7 then mint elseif sec and sec<=10 then red elseif sec and sec<=20 then gold else white
   local title=badge.."  /  "..tr(t.level.name).."  "..t.rank.."/5"
-  if ui.measure_text(title)+ui.measure_text("["..KEY.."] "..l[11])+pad>inner then title=badge.."  /  "..t.rank.."/5" end
+  if measure(title)+measure("["..KEY.."] "..l[11])+pad>inner then title=badge.."  /  "..t.rank.."/5" end
   text(pad,10*s,title,gold)
   text(width-pad,10*s,"["..KEY.."] "..l[11],dim,true)
   local a=pad
@@ -2359,7 +2979,7 @@ local function drawPanel()
    text(width-pad,60*s,if t.result then "+"..t.result.xp.." XP" else dist,white,true)
   else text(width-pad,49*s,dist,white,true) end
   box(pad,84*s,inner,4*s,rail);if sec then box(pad,84*s,inner*math.clamp(sec/(index==10 and 5 or t.max),0,1),4*s,tint) end
-  if ui.measure_text(action)>inner then action=wrap(action)[1] end
+  if measure(action)>inner then action=wrap(action)[1] end
   text(pad,96*s,action,white)
   local comfort=math.clamp(t.comfort,0,100)
   local quality=if comfort<=t.level.minimum+10 then red elseif comfort<85 then gold else mint
@@ -2383,7 +3003,7 @@ local function drawPanel()
     pair(188,wds[t.person]..(if not q or q.pending or g[2]>0 then "   +$"..g[6] else ""),string.format("x%.1f",t.mult)..(if q and index~=5 and index~=6 then "  $"..q.cash else ""),mint)
     local current=if g[2]>0 then t.used.."%" elseif g[3]>0 and t.stage==t.level.stops and t.target and t.carPos and distance(t.target,t.carPos)<50 then string.format("%.1f m",distance(t.target,t.carPos)) else ""
     local goal=goalText(t.person)
-    if ui.measure_text(goal)+ui.measure_text(current)+8*s>inner then current="" end
+    if measure(goal)+measure(current)+8*s>inner then current="" end
     pair(215,goal,if current~="" then current elseif q and not q.pending then (if q.met then "+$"..g[6] else "$0") else "...",color)
     box(6*s,218*s,4*s,14*s,color)
     if t.phase=="waiting" or t.phase=="board" then
@@ -2402,9 +3022,61 @@ local function drawPanel()
  end
  hudAge=0
 end
+local hudFont={wait=0,last="",preview=if hudScale~=1 then 3 else 0}
+function hudFont.adjust()
+ local input=vise.input
+ if not input or not input.is_down or not input.is_down(0x11) then return end
+ local nextScale=hudScale
+ if input.just_pressed(0x26) then nextScale+=.25
+ elseif input.just_pressed(0x28) then nextScale-=.25
+ elseif input.just_pressed(0x30) then nextScale=1 else return end
+ nextScale=math.clamp(math.round(nextScale*100)/100,.75,2)
+ local ok,saved=true,true
+ if nextScale~=hudScale then
+  hudScale=nextScale;hudFont.last="";hudFont.message=nil
+  ok,saved=pcall(function() return vise.storage.set("hud_scale",hudScale) end)
+ end
+ hudFont.preview=3
+ local status=if ok and saved then "" elseif activeLocale=="fr" then " (non sauvegardé)" else " (not saved)"
+ hint(string.format("HUD : %d%%",math.round(hudScale*100))..status)
+end
+function hudFont.status(value)
+ if hudFont.last~=value then hudFont.last=value;hudFont.message=value end
+end
 if ui and ui.on_hud and ui.draw_rect and ui.draw_text and ui.measure_text and ui.viewport_size then
  ui.on_hud(function()
-  local ok=pcall(drawPanel)
+  if not session and not report and flashTime<=0 and hudFont.preview<=0 then hudAge=0;return end
+  local w,h=ui.viewport_size()
+  local _,fh=ui.measure_text("TAXI")
+  if not fh or fh<=0 or w<400 or h<520 then return end
+  local scale=panelScale(w,h,fh)
+  local font=nil
+  if hudScale~=1 and activeLocale~="ja" and activeLocale~="ko" and not string.match(activeLocale or "","^zh") then
+   local size=math.clamp(math.floor(math.min(fh*hudScale,scale*19)+.5),6,128)
+   if hudFont.size~=size then hudFont.size=size;hudFont.id=nil;hudFont.wait=0 end
+   if ui.load_font and ui.push_font and ui.pop_font then
+    if not hudFont.id and hudFont.wait%60==0 then
+     local loaded,id=pcall(ui.load_font,"taxi_fonts/NotoSans-Regular.ttf",size)
+     if loaded and type(id)=="number" and id>0 then hudFont.id=id end
+    end
+    if hudFont.id then
+     local ready,active=pcall(ui.push_font,hudFont.id)
+     if ready and active then font=hudFont.id end
+    end
+   end
+   if font then
+    hudFont.wait=0
+    local measured,_,px=pcall(ui.measure_text,"TAXI",font)
+    if not measured or not px or px<=0 then ui.pop_font();font=nil;hudFont.status("font measurement failed")
+    else hudFont.status(string.format("Noto Sans base=%.1f requested=%d measured=%.1f viewport=%dx%d",fh,size,px,w,h)) end
+   else
+    hudFont.wait+=1
+    if hudFont.wait==120 then hudFont.status("fallback: check scripts/taxi_fonts/NotoSans-Regular.ttf and VISE font support") end
+   end
+  end
+  local ok=pcall(drawPanel,scale,font)
+  if font then ui.pop_font() end
+  if not ok then hudFont.status("panel draw failed") end
   if not ok then hudAge=10 end
  end)
 end
@@ -2448,10 +3120,13 @@ local errors=0
 vise.on_tick(function(dt)
  if errors>=3 then return end
  dt=gameStep(dt);if dt<=0 then return end
+ hudFont.adjust()
+ if hudFont.message then vise.log("[taxi] HUD font: "..hudFont.message);hudFont.message=nil end
+ hudFont.preview=math.max(0,hudFont.preview-dt)
  refreshLanguage(dt)
  local ok,err=pcall(tick,math.clamp(tonumber(dt) or 0,0,0.2))
  if not ok then errors+=1;pcall(endShift);hint(tr("error").." "..tostring(err)) end
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] v1.7.0 / Smart Dispatch / T: "..badge)
+vise.log("[taxi-leonida-service] v1.7.2 / Smart Dispatch / T: "..badge)

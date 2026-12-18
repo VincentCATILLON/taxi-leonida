@@ -20,12 +20,13 @@ local spawned,boarded,enter,leave=false,false,0,0
 local requested,modelReady,missingSpawn,shown=false,true,false,false
 local releases,creates,waiting=0,0,0
 local mph,health,wanted=0,1,0
+local shortCredit=false
 local wallet,paid,pins,unpins,clears=0,0,0,0,0
 local stored,gen,mission,cashBad,resolves,fareCount,autosave="1,0,0,0",0,false,false,true,0,0
 local logs={}
 local modHash="0x96826311FB061B98"
 local vise={native={},input={},gameui={},on_tick=function(f)tick=f end,on_unload=function(f)unload=f end,log=function(s)table.insert(logs,s) end}
-function vise.mm3_64(k) return ({stanierg2="0xBF0A70C52349C98F",minivan="0xAFB9906D03F76A66"})[k] or modHash end
+function vise.mm3_64(k) return ({stanierg2="0xBF0A70C52349C98F",minivan="0xAFB9906D03F76A66",allander="0xF6A2671DB763F034",vivanite="0xBCAF15C845737BDD",granger="0x1226EFAFEE3CCE80"})[k] or modHash end
 function vise.input.just_pressed(k) assert(k=="T");return key end
 function vise.gameui.mission_flag() return mission end
 function vise.gameui.save_get(name) assert(name=="Taxi Leonida Service v1");return gen,stored,reading end
@@ -81,7 +82,7 @@ function vise.native.call(name,s,a,b,c,d,e,f,g,h,i)
  if name=="VISE::_ADD_CASH" then
   assert(a==0x96F2DE61 and s=="u32,i64->i64"); if b==0 then return if wallet==0 then -1 else wallet end
   fareCount+=1; if cashBad then return -1 end
-  paid+=b;wallet+=b;return wallet
+  paid+=b;wallet+=b;if shortCredit then wallet-=1;return wallet+1 end;return wallet
  end
  error(name)
 end
@@ -97,16 +98,27 @@ end
 function audio.playing(id) return playing==id end
 function audio.stop(id) assert(playing==id);playing=nil end
 local hud,frame,record=nil,{},false
+local fontPx,lastPx=nil,0
 local width,height=1920,1080
 local function draw(kind,...)
  if record then print(kind,...) end
 end
 vise.ui={on_hud=function(cb) hud=cb end,viewport_size=function() return width,height end,
- measure_text=function(s) return utf8.len(s)*9,18 end,
- draw_text=function(x,y,str,r,g,b,a) table.insert(frame,str);draw("TEXT",x,y,str,r,g,b,a) end,
+ load_font=function(path,size) assert(path=="taxi_fonts/NotoSans-Regular.ttf");return size end,
+ push_font=function(px) assert(not fontPx);fontPx=px;lastPx=px;return true end,
+ pop_font=function() assert(fontPx);fontPx=nil end,
+ measure_text=function(s,id) assert(id==fontPx);local px=id or 18;return utf8.len(s)*px/2,px end,
+ draw_text=function(x,y,str,r,g,b,a,id) assert(id==fontPx);table.insert(frame,str);draw("TEXT",x,y,str,r,g,b,a) end,
  draw_rect=function(...) draw("BOX",...) end}
 local function load_mod()
 -- MOD HERE
+ do
+  for _,id in ipairs({"0XBF0A70C52349C98F","0XAFB9906D03F76A66","0XF6A2671DB763F034","0XBCAF15C845737BDD","0X1226EFAFEE3CCE80"}) do assert(taxiModel(id)) end
+  assert(not taxiModel("0XEAA63C6E490A96D5") and not taxiModel("0XFFFF"))
+  local oldStorage=vise.storage
+  for _,pair in ipairs({{.1,.75},{3,2},{1.25,1.25},{"bad",1},{false,1}}) do vise.storage={get=function() return pair[1] end};assert(readHudScale()==pair[2]) end
+  vise.storage=oldStorage
+ end
  do
   assert(Dispatch.prefer(2)[1]==2 and Dispatch.prefer(7)[1]==1 and Dispatch.prefer(13)[1]==3 and Dispatch.prefer(16)[1]==4)
   local count=0;local categories={}
@@ -138,18 +150,24 @@ local function load_mod()
  exerciseHud=function()
   local prev=activeLocale;local old=session and session.person
   local total=0
+  for _,factor in ipairs({.75,1,1.25,1.5,2}) do
+  hudScale=factor
   for language in pairs(copy) do
    activeLocale=language
-   for _,size in ipairs({{1280,720},{1920,1080},{2560,1440}}) do
+   for _,size in ipairs({{1280,720},{1920,1080},{2560,1440},{3840,2160}}) do
     width,height=size[1],size[2]
     for i=1,(if session then 10 else 1) do
      if session then session.person=i end
      frame={};hudAge=10;hud();assert(hudAge==0 and #frame>=10)
      for _,s in ipairs(frame) do assert(utf8.len(s)~=nil) end
+     assert(not fontPx)
+     if language=="en" and width==3840 and factor==2 then assert(lastPx==36) end
      total+=1
     end
    end
   end
+  end
+  hudScale=1
   if session then session.person=old end
   activeLocale=prev;width,height=1920,1080
   print("HUD frames checked: "..total)
@@ -308,14 +326,14 @@ local function finish(stages)
  end
  assert(not destination and leave>=1)
 end
-press();frozen=true;go(900);assert(not destination and not spawned);frozen=false;go(2);assert(spawned and not destination and not shown);go(1);assert(destination and shown and waiting==1 and logged("Quartier 1/5"));board();frozen=true;go(900);assert(boarded and destination and fareCount==0);frozen=false;finish(1);go(3);assert(fareCount==0 and wallet==0 and logged("Wallet empty"))
+rig="0xF6A2671DB763F034";press();frozen=true;go(900);assert(not destination and not spawned);frozen=false;go(2);assert(spawned and not destination and not shown);go(1);assert(destination and shown and waiting==1 and logged("Quartier 1/5"));board();frozen=true;go(900);assert(boarded and destination and fareCount==0);frozen=false;finish(1);go(3);assert(fareCount==0 and wallet==0 and logged("Wallet empty"))
 assert(played[1]:find("_pickup") and played[2]:find("_arrival") and played[3]:find("_bye"))
 assert(played[2]:match("/(%a+)_")==played[3]:match("/(%a+)_"))
-boarded=false;go(2);assert(fareCount==1 and wallet==paid and paid>0 and autosave==1 and string.match(stored,"^C2:2,1,"));go(30);assert(destination and logged("Ville 2/5") and fareCount==1)
+boarded=false;go(2);assert(logged("status=UNVERIFIED"));assert(fareCount==1 and wallet==paid and paid>0 and autosave==1 and string.match(stored,"^C2:2,1,"));go(30);assert(destination and logged("Ville 2/5") and fareCount==1)
 press();assert(not destination and clears>0)
-gen=1;stored="19,4,0,0";press();go(3);assert(logged("VIP 5/5"));board();assert(inspect().level.stops==1);approach();pos=destination;go(7);assert(not destination and boarded and fareCount==1)
-assert(not destination and boarded and fareCount==1);boarded=false;cashBad=true;go(3);assert(fareCount==2 and logged("Paiement non confirmé") and stored=="19,4,0,0");go(100);assert(fareCount==2 and not destination)
-cashBad=false;press();go(3);board();health=.4;go(4);assert(logged("conduite trop brutale") and string.match(stored,"^C2:19,0,") and fareCount==2);boarded=false;health=1;go(44);assert(destination);gen=2;stored=nil;go(1);assert(not destination and not spawned and logged("sauvegarde chargée"))
+rig="0xBCAF15C845737BDD";gen=1;stored="19,4,0,0";press();go(3);assert(logged("VIP 5/5"));board();assert(inspect().level.stops==1);approach();pos=destination;go(7);assert(not destination and boarded and fareCount==1)
+assert(not destination and boarded and fareCount==1);boarded=false;cashBad=true;go(3);assert(logged("status=FAILED"));assert(fareCount==2 and logged("Paiement non confirmé") and stored=="19,4,0,0");go(100);assert(fareCount==2 and not destination)
+rig="0x1226EFAFEE3CCE80";cashBad=false;press();go(3);board();rig="0xBF0A70C52349C98F";health=.4;go(4);assert(logged("conduite trop brutale") and string.match(stored,"^C2:19,0,") and fareCount==2);boarded=false;health=1;go(44);assert(destination);gen=2;stored=nil;go(1);assert(not destination and not spawned and logged("sauvegarde chargée"))
 press();go(3);assert(destination);unload();assert(not destination and not spawned)
 missing="VISE::_ADD_CASH"; press(); assert(not destination and logged("VISE::_ADD_CASH absent"));missing="VISE::_CREATE_PED";press();assert(not destination and logged("VISE::_CREATE_PED absent"));missing=nil
 press();go(3);assert(destination and logged("routeRequested=true"));press();assert(not destination)
@@ -392,6 +410,7 @@ do
  mph=0;approach();pos=destination;go(7);assert(t.phase=="exit");local expected=t.quote.cash;local cash=wallet
  boarded=false;go(3);assert(t.result and p.earned==1700+expected and wallet==cash+expected and p.done==11 and p.reviews==1 and p.meters==100 and p.riders==11)
  assert(fareCount==before+1 and stored:match("^C2:11,5,"))
+ assert(logged("status=OK expected="..expected.." before="..cash.." reported="..wallet.." after="..wallet.." delta="..expected.." gap=0"))
  local saved=stored;press();exerciseHud();local _,_,rec=inspect();assert(rec and rec.earned==expected and rec.xp==p.xp-1000 and rec.riders==1)
  for _,size in ipairs({{1280,720},{1920,1080},{2560,1440}}) do
   width,height=size[1],size[2];frame={};hud();assert(table.concat(frame):find("Bilan du service") and table.concat(frame):find("Carrière"))
@@ -403,6 +422,14 @@ do
  assert(select(4,inspect()) and stored=="0,0,0,0" and fareCount==before+2)
  failSave=false;press();assert(not select(4,inspect()) and stored:match("^C2:1,1,") and fareCount==before+2)
  print("Live mock: meter to wallet, frozen clock, report x3, full reload, unknown version blocked, save failure recovery OK")
+end
+do
+ if inspect() then press() end
+ gen+=1;stored="1,0,0,0";press();go(4);board();approach();pos=destination;go(7)
+ local calls=fareCount;shortCredit=true;boarded=false;go(40)
+ assert(logged("status=MISMATCH") and logged("gap=-1") and not inspect())
+ assert(fareCount==calls+1 and stored=="1,0,0,0")
+ print("Wallet audit: matching, unavailable, failed and short credit; no retry OK")
 end
 print("Seat flicker during routing and driving, alternate seat, true exit, one reboard and streak OK")
 print("Stability: alternate curbs, busy queue, seat retry, drift, wrong seat, late arrival, bounded failures OK")
