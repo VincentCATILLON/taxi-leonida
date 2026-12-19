@@ -1069,7 +1069,9 @@ local function goalText(id)
  if g[5] then table.insert(parts,w[15]) end
  return table.concat(parts," / ")
 end
+local Life={}
 local function resetMeter(t)
+ t.life=nil
  -- A shuffled bag prevents duplicates in a shift; avoid repeating the last paid rider across loads.
  if not t.bag or #t.bag==0 then t.bag={1,2,3,4,5,6,7,8,9,10} end
  local i=math.random(1,#t.bag)
@@ -1099,6 +1101,7 @@ local function quote(t)
  local met=ok and not pending and (g[3]==0 or (t.parking or 99)<=g[3])
  local tip=math.floor(math.max(0,t.comfort-70)*1.6)+(met and g[6] or 0)
  if profile.reviews>=5 and profile.stars>=4.8*profile.reviews then tip+=10 end
+ if t.life then tip+=t.life.loyalty+t.life.reward end
  local base=t.level.base+math.floor(t.billable/24)+2*math.floor(level(profile.xp)/5)
  local fare=math.floor(base*t.mult)
  local extra=t.extra or 0
@@ -1223,7 +1226,7 @@ local function speak(t,event,urgent)
  elseif event=="arrival" or event=="bye" or event=="rough" or event=="chat" then
   event..=tostring(rotate(name..event,2))
  end
- local path="taxi_us/"..name.."_"..event..".opus"
+ local path=if event:sub(1,1)=="@" then "taxi_living/"..name.."_"..event:sub(2)..".opus" else "taxi_us/"..name.."_"..event..".opus"
  local ok,id=pcall(audio.play_at,path,0,0,0,{volume=math.clamp(VOICE_VOLUME,0,1)})
  if ok and type(id)=="number" then voiceId=id
  elseif not voiceWarning then
@@ -1801,6 +1804,81 @@ local function depart(t,at)
    return
   end
  end
+
+function Life.text(fr,en) return if activeLocale=="fr" then fr else en end
+function Life.say(t,event)
+ local l=t.life
+ if not l or (l.cool>0 and not ({ped=true,crash=true,redirect=true,rush=true,runner=true})[event]) then return false end
+ if (l.block[event] or 0)>l.age then return false end
+ l.cool=5;l.block[event]=l.age+25
+ vise.log("[taxi] Living "..l.name.." "..event)
+ speak(t,"@"..event,true)
+ return true
+end
+function Life.open(t)
+ if t.life then return end
+ local name=t.speaker or "guest"
+ local visits=(profile.regulars or {})[name] or 0
+ local l={name=name,loyalty=math.min(30,visits*15),reward=0,age=0,cool=0,block={},nextChat=21,fast=0,away=0,scan=0}
+ t.life=l
+ l.quiet=t.person==6 or t.person==10;l.talk=t.person==1 or t.person==7
+ local roll=rotate("lifeRequests",5)
+ l.runner=not calmPassengers and t.kind==0 and t.shift.done>=1 and profile.done>=2 and rotate("lifeRunner",8)==8
+ if t.kind~=4 and not l.runner then
+  if roll==1 then
+   local ok,r=optional("AUDIO::GET_PLAYER_RADIO_STATION_INDEX","->i32")
+   if ok and type(r)=="number" and r>=0 then l.station=r;l.request="radio" else l.request="calm" end
+  elseif roll==3 or calmPassengers then l.request="calm" end
+ end
+ if l.runner then l.loyalty=0 elseif visits>0 then Life.say(t,"regular") end
+ vise.log(string.format("[taxi] Living profile=%s visits=%d request=%s runner=%s",name,visits,tostring(l.request),tostring(l.runner)))
+end
+function Life.ped(t,p,at,k,dt)
+ local l=t.life
+ if not l then return end
+ l.scan-=dt
+ if l.scan>0 or k<2 then return end
+ l.scan=.18
+ local ok,h=pcall(closest,at,6)
+ if not ok or not h or h==p or h==t.rider or h==t.friend or not exists(h) then return end
+ local human,isHuman=optional("PED::IS_PED_HUMAN","h->b",h)
+ if not human or not isHuman then return end
+ local a,b=optional("ENTITY::IS_ENTITY_TOUCHING_ENTITY","h,h->b",t.v,h)
+ local c,e=optional("PED::IS_PED_RAGDOLL","h->b",h)
+ local dead,source=false,nil
+ if not alive(h) then dead,source=optional("PED::GET_PED_SOURCE_OF_DEATH","h->h",h) end
+ if (a and b and c and e) or (dead and source==t.v) then l.rough=true;Life.say(t,"ped");l.scan=4 end
+end
+function Life.tick(t,at,k,dt)
+ local l=t.life;if not l then return end
+ l.age+=dt;l.cool-=dt
+ l.fast=if k>40 then l.fast+dt else 0
+ l.away=if t.closest and distance(at,t.target)>t.closest+125 then l.away+dt else 0
+ if l.fast>=6 and not l.quiet and t.kind~=4 and not l.block.speed then Life.say(t,"speed") elseif l.away>6 then Life.say(t,"detour") end
+ if l.request and not l.asked and l.age>5 and Life.say(t,l.request) then l.asked=l.age;l.rough=false end
+ if l.asked and not l.finished then
+  if l.request=="radio" and l.age>=(l.poll or 0) then
+   l.poll=l.age+1
+   local ok,r=optional("AUDIO::GET_PLAYER_RADIO_STATION_INDEX","->i32")
+   l.samples=if ok and type(r)=="number" and r>=0 and r~=l.station then (l.samples or 0)+1 else 0
+   if l.samples>=2 then l.reward=25;l.finished=true end
+  elseif l.request=="calm" then
+   if l.rough or k>24 then l.finished=true elseif l.age-l.asked>=20 then l.finished=true;l.reward=25 end
+  end
+ end
+ if not l.quiet and l.age>=l.nextChat and l.cool<=0 then
+  if l.nextChat==21 then Life.say(t,"chat") else speak(t,"chat",false);l.cool=6 end
+  l.nextChat=if l.talk then l.age+38 else math.huge
+ end
+end
+function Life.label(l)
+ if l.asked and not l.finished then
+  if l.request=="radio" then return Life.text("Changer de radio","Change station").." +$25" end
+  return Life.text("En douceur ","Smooth ride ")..math.ceil(20-l.age+l.asked).."s +$25"
+ end
+ return l.name:sub(1,1):upper()..l.name:sub(2)..(if l.loyalty>0 then Life.text(" · Fidèle"," · Regular") else "")..(if l.loyalty+l.reward>0 then " +$"..(l.loyalty+l.reward) else "")
+end
+
  if t.kind==1 and t.stage==0 and not t.friend then
   local ready=if t.time>=4 then false else prepareFriend(t)
   if ready==nil then t.poll=t.time+.08;return end
@@ -1829,11 +1907,12 @@ local function depart(t,at)
   t.names=t.names or {};table.insert(t.names,t.place);if #t.names>8 then table.remove(t.names,1) end
  end
  vise.log("[taxi] dispatch destination: "..t.place)
+ if not t.life then Life.open(t) end
  openLeg(t,at,dest);quote(t)
  t.phase="ride"
  brief(t,tr("dropoff_instructions",t.stage,t.level.stops,t.max))
  if t.kind==4 and t.stage==t.level.stops then
-  t.deadline=math.floor(t.max*.72);speak(t,"hurry",true);t.rushed=true
+  t.deadline=math.floor(t.max*.72);Life.say(t,"rush");t.rushed=true
   hint(trip()[4].."   +$65 / "..t.deadline.." s")
  elseif t.stage==1 and (t.kind==1 or t.kind==2 or t.kind==5) then hint(trip()[t.kind])
  elseif t.stage==2 and t.kind==5 then hint(trip()[9]) end
@@ -2371,6 +2450,7 @@ local function pay(t)
  vise.log(id.." status="..status.." expected="..reward.." before="..tostring(before or "NA").." reported="..tostring(reported or "NA").." after="..tostring(after or "NA").." delta="..tostring(delta or "NA").." gap="..tostring(gap or "NA"))
  if status=="FAILED" or status=="MISMATCH" then endShift(tr("payment_unconfirmed"));return end
  settle(t,q);save()
+ if t.life and t.speaker then profile.regulars=profile.regulars or {};profile.regulars[t.speaker]=(profile.regulars[t.speaker] or 0)+1 end
  retry(t,tr("payment",reward,tip,t.comfort,profile.done,profile.earned),false)
 end
 local function taxiModel(m)
@@ -2501,6 +2581,7 @@ local function tick(dt)
   return
  end
  t.lost=0
+ if t.phase=="ride" and t.life then Life.ped(t,p,pos(t.v) or at,speed(t.v),dt) end
  if wanted(p)>0 then endShift(tr("police_lost")); if profile.streak>0 then profile.streak=0;save() end; return end
  local v=t.v; local k=speed(v); at=pos(v) or at;t.carPos=at
  nav.watch(dt)
@@ -2744,6 +2825,7 @@ local function tick(dt)
     local loss=math.min(40,drop*(if t.person==4 then 110 else 90))
     if calmPassengers then loss*=0.5 end
     t.hit=true;t.damageLoss+=loss;t.comfort=math.max(0,t.comfort-loss)
+ t.life.rough=true;Life.say(t,"crash")
     vise.log(string.format("[taxi] damage %.4f -> %.4f loss=%.1f damageTotal=%.1f comfort=%.1f",t.health,health,loss,t.damageLoss,t.comfort))
     t.health=health;t.damageFor=0
    end
@@ -2755,23 +2837,25 @@ local function tick(dt)
     local loss=if t.person==3 or t.person==9 then 3 else 2
     if calmPassengers then loss=1 end
     t.jerk=true;t.comfort=math.max(0,t.comfort-loss);t.grace=4
+ t.life.rough=true;Life.say(t,"brake")
     vise.log(string.format("[taxi] hard brake %.1f -> %.1f m/s over %.2fs comfort=%.1f",t.lastSample,k,t.sample,t.comfort))
    end
    t.lastSample=k;t.sample=0
   end
   quote(t)
-  local pref=goals[t.person]
-  if not t.warned and (t.comfort<=88 or t.comfort<pref[1] or (pref[4] and t.hit) or (pref[5] and t.jerk)) then
-   t.warned=true;speak(t,"rough",true)
-  elseif not t.rushed and (t.time>=t.max*0.8 or (pref[2]>0 and t.used>=pref[2]-12)) and distance(at,t.target)>70 then
-   t.rushed=true;speak(t,"hurry",false)
-  elseif not t.chatted and not t.warned and not t.rushed and t.person~=6 and t.person~=10 and t.time>(if t.person==1 or t.person==7 then 7 else 12) and distance(at,t.target)>120 then
-   t.chatted=true;speak(t,"chat",false)
-  end
+  Life.tick(t,at,k,dt)
+
+
+
+
+
+
+
   if t.damageLoss>100-t.level.minimum then vise.log(string.format("[taxi] cancelled: damage loss %.1f threshold %d",t.damageLoss,100-t.level.minimum));retry(t,tr("rough_drive"),true);return end
-  if t.kind==3 and t.stage==t.level.stops and not t.attempted and distance(at,t.target)<=125 then
+  if t.kind==3 and t.stage==t.level.stops and not t.attempted and distance(at,t.target)<=math.max(125,t.direct*.5) then
    t.attempted=true
    local alternate=roadPlan(t,at,math.max(floors[t.rank]+220,t.radius*.85))
+ if not alternate and t.rank==5 then alternate=Dispatch.vip(t,at) end
    local dest=alternate and alternate.at
    if dest and distance(dest,t.target)>120 and distance(at,dest)>100 then
     if not gps(dest) then retry(t,tr("route_blocked"),false);return end
@@ -2780,6 +2864,7 @@ local function tick(dt)
     t.budget-=math.max(0,t.max-t.time)
     t.max=limit(t,at,dest);remember(t,at,dest);t.time=0;t.hold=0
     openLeg(t,at,dest)
+    Life.say(t,"redirect")
     t.changed=true;t.extra=35;quote(t);hint(trip()[3].."   +$35");return
    end
   end
@@ -2802,12 +2887,18 @@ local function tick(dt)
   t.phase="exit";t.time=0;t.max=12;gps(nil)
   n("TASK::TASK_LEAVE_VEHICLE","h,h,i32,h,u64,i32->",t.rider,v,0,ZERO,0,0)
   brief(t,tr("arrived"))
-  speak(t,"bye",true)
+  if not t.life.runner then speak(t,"bye",true) end
  elseif t.phase=="exit" then
   if not alive(t.rider) then retry(t,tr("npc_gone"),false);return end
   if k>2.5 or distance(at,t.target)>16 then retry(t,tr("dropoff_interrupted"),true);return end
   if t.friend and (not alive(t.friend) or seat(v,t.friendSeat)==t.friend or vehicle(t.friend)==v) then return end
   if seat(v,t.seat)~=t.rider and vehicle(t.rider)~=v then
+   if t.life and t.life.runner then
+    Life.say(t,"runner")
+    if alive(t.rider) then optional("TASK::TASK_FLEE_PED","h,h,i32,u64->",t.rider,p,0,0) end
+    vise.log("[taxi] fare evasion: no wallet transaction")
+    retry(t,Life.text("Client parti sans payer !","Fare dodger!"),false);return
+   end
    optional("TASK::TASK_WANDER_STANDARD","h,f32,i32->",t.rider,1,0)
    if t.friend then optional("TASK::TASK_WANDER_STANDARD","h,f32,i32->",t.friend,1,0) end
    pay(t)
@@ -3009,6 +3100,7 @@ local function drawPanel(scale,font)
     if t.phase=="waiting" or t.phase=="board" then
      pair(242,t.zone or "",t.offer or "",gold)
      if t.signal and t.phase=="waiting" and t.pulse%1<.55 then box(6*s,98*s,4*s,15*s,gold) end
+ elseif t.phase=="ride" and t.life and Life.label(t.life) then pair(242,Life.label(t.life),"",mint)
     elseif t.phase=="ride" and t.place then pair(242,t.place,string.format("%.2f km",t.meters/1000),mint)
     else
     pair(242,wds[23].." $"..(q and q.tip or 0)..(if q and q.extra>0 then "  +$"..q.extra else ""),string.format("%.2f km",t.meters/1000))
@@ -3129,4 +3221,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] v1.7.2 / Smart Dispatch / T: "..badge)
+vise.log("[taxi-leonida-service] v1.8.0 / Living Passengers / T: "..badge)

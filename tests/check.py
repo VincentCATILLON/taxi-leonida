@@ -17,7 +17,7 @@ CASES = (
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('vise', type=Path, help='Path to a VISE v0.5.2 checkout')
+    parser.add_argument('vise', type=Path, help='Path to a VISE v0.8.0 checkout')
     args = parser.parse_args()
     vise = args.vise.resolve()
     scripts = [str(ROOT / source) for source, _ in CASES]
@@ -49,8 +49,8 @@ def main():
                 else:
                     print(line)
             if source.startswith('scripts/'):
-                assets = {f'taxi_us/{p.name}' for p in (ROOT / 'scripts/taxi_us').glob('*.opus')}
-                if clips != assets or len(clips) != 124:
+                assets = {f'{folder}/{p.name}' for folder in ('taxi_us','taxi_living') for p in (ROOT / 'scripts' / folder).glob('*.opus')}
+                if clips != assets or len(clips) != 244:
                     raise ValueError(f'Audio mismatch: {clips ^ assets}')
                 print(f'All {len(clips)} voices and lines resolved; 13 UI locales checked.')
                 normal = script.read_text(encoding='utf-8')

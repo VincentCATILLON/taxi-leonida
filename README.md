@@ -1,4 +1,4 @@
-# Taxi Leonida v1.7.2 — Wallet Audit, VIP Routes & Live HUD
+# Taxi Leonida v1.8.0 — Living Passengers
 
 ![Taxi Leonida — a passenger steps out of an orange taxi](https://raw.githubusercontent.com/v3ry/taxi-leonida/main/media/portwatch/banner.png)
 
@@ -15,14 +15,24 @@ portwatch-verify-qfqzg5b4azvp
 
 ## Install and play
 
-1. Download and extract [Taxi-Leonida-v1.7.2.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.7.2/Taxi-Leonida-v1.7.2.zip). Back up your save before upgrading.
-2. With the game closed, copy `taxi-leonida-service.luau`, `.data/taxi-leonida-service.json` (preserve the `.data/` subfolder) and both `taxi_us/` and `taxi_fonts/` folders into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods. On upgrade, keep your existing JSON instead of overwriting it.
+1. Download and extract [Taxi-Leonida-v1.8.0.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.8.0/Taxi-Leonida-v1.8.0.zip). Back up your save before upgrading. Keep your customized `.data/taxi-leonida-service.json` if upgrading.
+2. With the game closed, copy `taxi-leonida-service.luau`, `.data/taxi-leonida-service.json` (preserve the `.data/` subfolder) and the `taxi_us/`, `taxi_living/` and `taxi_fonts/` folders into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods. On upgrade, keep your existing JSON instead of overwriting it.
 3. In free roam, get into the driver's seat of an existing **Stanier G2**, **Sojourn**, **Karin Allander**, **Karin Vivanite** or **Declasse Granger** (not the 3600LX) and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
 4. Follow the yellow marker to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
 
 The five tiers add longer routes, tighter timing and multi-stop fares. Drop-offs target nearby roadside stops, not building entrances.
 
-## What's new since v1.7.0
+## Living Passengers
+
+- Meet talkative and quiet passengers. Returning voices recognize you during a shift and can add a $15 or $30 loyalty tip.
+- Hear 120 new US English voice clips across 10 voices, including reactions to hard braking, crashes, detours and detected pedestrian impacts.
+- Speed reminders are limited to **one per fare**, only after more than 144 km/h for six continuous seconds. Quiet passengers and rush fares skip them entirely.
+- Change the radio or drive smoothly for 20 seconds to earn a $25 bonus. Listen for rush fares and mid-trip changes of destination.
+- Some passengers try to leave without paying. The log distinguishes a fare evasion from a failed wallet credit. Easy mode and forced calm passengers disable fare evasion.
+
+The new passenger labels are in French or English, with English fallback. The save format has not changed.
+
+## Previous updates through v1.7.2
 
 - **Wallet audit:** search `vise.log` for `[taxi] TX`. Each fare logs an ID, expected payout (tip included), balances before and after, the balance returned by VISE, the observed change and the difference (`gap = delta - expected`). IDs restart when the script reloads. Balance data stays in your local log; redact it before sharing.
 - **Payment safeguards:** `OK` means the balances agree. `MISMATCH` means they disagree; `FAILED` means the credit call did not confirm success. Both stop service without recording a successful fare or retrying the payment. `UNVERIFIED` means VISE accepted the credit but a balance read was unavailable; the fare still counts. The audit does not check the native cash animation or recover earlier transactions.
@@ -95,7 +105,7 @@ Keep `CAREER_PROFILE="default"`, `TEST_MODE=false`, `TEST_RANK=0` and `RESET_CAR
 
 ## v1.6.1 — Language detection fix
 
-Automatic detection now accepts hashed language codes and legacy IDs. This fixes the English fallback observed with French subtitles. From v1.6.0, replace only the script; the voice pack and save format are unchanged.
+Automatic detection now accepts hashed language codes and legacy IDs. This fixes the English fallback observed with French subtitles. Upgrade the script and install the new `taxi_living/` folder alongside `taxi_us/`.
 
 ## v1.6.0 — The Career Update
 
@@ -105,7 +115,7 @@ Press **T** to start and **T** again to end the shift. The 14-second report comp
 
 ### Passenger goals
 
-A shuffled set of ten passenger types gives each fare a secondary objective. The displayed bonus is included in the tip when earned, not added twice. Missing it does not cancel the ride. Time goals count actual driving-phase time against the combined driving budget, not boarding or routing. Parking goals use the final curb only. Damage and sudden movements are inferred from body health and changes in velocity. Characters reuse the existing US voices; the script varies reaction timing, not appearance or dialogue recordings.
+A shuffled set of ten passenger types gives each fare a secondary objective. The displayed bonus is included in the tip when earned, not added twice. Missing it does not cancel the ride. Time goals count actual driving-phase time against the combined driving budget, not boarding or routing. Parking goals use the final curb only. Damage and sudden movements are inferred from body health and changes in velocity. Voice profiles now include quiet riders and talkative regulars.
 
 - Local: at least 88% comfort (+$12); starts chatting sooner.
 - Executive: use at most 65% of the available time (+$32).
@@ -150,7 +160,7 @@ Tested with simulated routes, seat changes and passenger loss. Full-map coverage
 Friend pickups are the only fares with an intermediate stop. They first appear after nine completed fares. Other fares go directly to the destination. All bonuses are included in the final payment.
 
 - Friend: the original rider stays seated while a second NPC boards (+$50). Wait for both to exit at the destination. If the second passenger cannot be staged, the route switches to a direct fare without the bonus.
-- Address change: inside 125 m of the last stop, a new road target can replace the original destination (+$35). The timer is recalculated.
+- Address change: during the ride, if a suitable road is available, a new road target can replace the original destination (+$35). The timer is recalculated.
 - Rush: beat the shorter bonus clock for $65 extra. Missing it leaves the normal fare deadline intact.
 
 **Empty wallet fix:** you can start with $0. The script attempts a single credit after drop-off. Successful payments were logged in game; the special fares were tested with mocks, not all in live gameplay. If your game language is misdetected, set `LANGUAGE_OVERRIDE` to `"fr"` for French.
@@ -167,11 +177,11 @@ The top-right panel shows how much time you have left, the distance to the marke
 
 ## US voice pack
 
-Ten synthetic American passenger voices and two radio dispatchers deliver 124 original lines. The dispatcher calls when the pickup is confirmed. A rider keeps the same voice from boarding to drop-off. Longer trips can trigger small talk, a request to hurry, or a reaction to rough driving. Multi-stop fares have an extra cue.
+Ten synthetic American passenger voices and two radio dispatchers deliver 244 voice clips. The dispatcher calls when the pickup is confirmed. A rider keeps the same voice from boarding to drop-off. Longer trips can trigger small talk, a request to hurry, or a reaction to rough driving. Multi-stop fares have an extra cue.
 
 Set `VOICE_VOLUME` at the top of the script from `0` (mute) to `1` (full volume), or set `DISPATCH_RADIO=false` for passengers only. No extra key or online service is required. The clips play through VISE's `audio.play_at` on Windows, centered, without replacing game dialogue or animating lips. Original game speech can still be heard. If audio isn't available, missions continue silently. Check that `scripts/taxi_us/ava_arrival1.opus` exists and, on Windows N, install the Media Feature Pack if needed.
 
-The [dialogue list](voices.tsv) includes the US voice names. Speech was synthesized with Microsoft English (US) voices via edge-tts and encoded as mono Ogg Opus. These are not recordings from the game. Playback and mixing have not been tested in a live game.
+See the [original dialogue](voices.tsv) and [Living Passengers dialogue](living.tsv) for voice names and lines. Speech was synthesized with Microsoft English (US) voices via edge-tts and encoded as mono Ogg Opus. These are not recordings from the game. Playback and mixing have not been tested in a live game.
 
 ## In-game languages
 
@@ -181,11 +191,11 @@ If the runner doesn't expose the language or returns an unknown ID, the service 
 
 ## Experimental: TOTO spawner
 
-The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.7.2/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
+The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.8.0/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
 
 ## Uninstall
 
-Close the game and remove `scripts/taxi_us/` and the Luau files you installed. Removing them disables the mod; it does not reverse previously earned in-game cash or erase career data already written to your save.
+Close the game and remove `scripts/taxi_us/`, `scripts/taxi_living/`, `scripts/taxi_fonts/` and the Luau files you installed. Removing them disables the mod; it does not reverse previously earned in-game cash or erase career data already written to your save.
 
 ## Development
 

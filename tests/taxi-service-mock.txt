@@ -260,13 +260,13 @@ local function load_mod()
  DISPATCH_RADIO=false;speak(example,"pickup",true);assert(#played==0);DISPATCH_RADIO=true
  for _,pool in pairs(cast) do
   for _,name in ipairs(pool) do
-   for _,event in ipairs({"arrival","arrival","chat","chat","rough","rough","stop","hurry","bye","bye"}) do
+   for _,event in ipairs({"arrival","arrival","chat","chat","rough","rough","stop","hurry","bye","bye","@speed","@crash","@brake","@detour","@ped","@regular","@radio","@calm","@runner","@redirect","@rush","@chat"}) do
     speak({speaker=name},event,true)
    end
   end
  end
  for i=1,24 do speak(example,"pickup",true) end
- speak(example,"chat",false);assert(#played==124)
+ speak(example,"chat",false);assert(#played==244)
  local seen={};for _,path in ipairs(played) do assert(not seen[path]);seen[path]=true;print("CLIP "..path) end
  silence();table.clear(played)
  local expected={[0]="en","fr","de","it","es-ES","pt-BR","pl","ru","ko","zh-TW","ja","es-MX","zh-CN"}
@@ -359,7 +359,7 @@ missingSpawn=false;press();go(3);assert(destination);pos=destination;roadsideBlo
 boarded=true;go(2);assert(destination and inspect().dropPlan.pending);local remote=destination;pos=remote-vector.create(100,0,0)
 go(10);assert(boarded and destination==remote and fareCount==2)
 roadsideBlocked=false;go(5);assert(destination~=remote and boarded and not inspect().dropPlan.pending and logged("Gare-toi côté trottoir"));press();boarded=false
-assert(not playing and not table.concat(played," "):find("_stop") and table.concat(played," "):find("_rough"))
+assert(not playing and not table.concat(played," "):find("_stop") and table.concat(played," "):find("_crash"))
 gen=5;stored="10,2,0,0";go(2);press();go(3);board();approach();pos=destination;go(7);assert(not destination);boarded=false;go(3)
 assert(fareCount==3 and string.match(stored,"^C2:11,3,"));go(20);assert(fareCount==3)
 press()
