@@ -52,7 +52,7 @@ The new passenger labels are in French or English, with English fallback. The sa
 - **Payment safeguards:** `OK` means the balances agree. `MISMATCH` means they disagree; `FAILED` means the credit call did not confirm success. Both stop service without recording a successful fare or retrying the payment. `UNVERIFIED` means VISE accepted the credit but a balance read was unavailable; the fare still counts. The audit does not check the native cash animation or recover earlier transactions.
 - **Dispatch:** searches nearby eligible civilians while retrying rejected spawn requests. A search area points to a previous pickup, not a guaranteed passenger.
 - **Navigation:** keeps the marker during curb adjustments when possible and requests a missing route again without replacing your personal waypoint. VIP trips can target distant locations before road data loads instead of defaulting to a short local hop.
-- **Live HUD:** Use the [HUD shortcuts](#controls) to adjust the panel and supported fonts from 75% to 200% in steps of 25 percentage points or reset to 100%. Settings persist through VISE storage.
+- **Live HUD:** Ctrl + Up/Down adjusts the panel and supported fonts from 75% to 200%; Ctrl + 0 resets the scale. Settings persist through VISE storage.
 - **Vehicles:** adds Allander, Vivanite and Granger alongside Stanier G2 and Sojourn.
 
 ## Smart Dispatch & Navigation
@@ -115,7 +115,7 @@ Difficulty changes the driving budget for each leg, including reroutes. Rush dea
 
 ### Optional profiles (edit only with the game closed)
 
-Keep `CAREER_PROFILE="default"`, `TEST_MODE=false`, `TEST_RANK=0` and `RESET_CAREER=false` for the standard career. `"secondary"` uses separate stats but the same GTA wallet. `TEST_MODE=true` keeps progress in memory without paying the wallet or saving taxi stats; `TEST_RANK=1` through `5` forces a tier for testing. To intentionally reset a normal profile, back up the story save, set `RESET_CAREER=true` and use the [service shortcut](#controls) twice within four seconds. On PlayStation, hold L1 and tap D-pad right once to open the prompt and again to confirm. Restore `false` afterward. `RESET_ID` is single-use per profile and story save.
+Keep `CAREER_PROFILE="default"`, `TEST_MODE=false`, `TEST_RANK=0` and `RESET_CAREER=false` for the standard career. `"secondary"` uses separate stats but the same GTA wallet. `TEST_MODE=true` keeps progress in memory without paying the wallet or saving taxi stats; `TEST_RANK=1` through `5` forces a tier for testing. To intentionally reset a normal profile, back up the story save, set `RESET_CAREER=true` and confirm with a second T within four seconds. Restore `false` afterward. `RESET_ID` is single-use per profile and story save.
 
 ## v1.6.1 — Language detection fix
 
@@ -123,9 +123,9 @@ Automatic detection now accepts hashed language codes and legacy IDs. This fixes
 
 ## v1.6.0 — The Career Update
 
-**Back up your GTA save before playing.** This build migrates the four-field v1.5.0 record in place on the first successful stats write. It keeps completed fares, active streak, total earnings and best payout. We credit 100 XP per earlier fare (up to 100,000), one passenger per fare and the current streak as the initial record. Earlier mileage, reviews, tips, failures and perfect rides were not tracked. They start at zero. The old script cannot read the new C2 record: restore the backup before rolling back. VISE stages the record; save the game normally after a shift. If the HUD says Not saved, end the shift with the [service shortcut](#controls) to retry the stats write. Never repeat a cash payment manually.
+**Back up your GTA save before playing.** This build migrates the four-field v1.5.0 record in place on the first successful stats write. It keeps completed fares, active streak, total earnings and best payout. We credit 100 XP per earlier fare (up to 100,000), one passenger per fare and the current streak as the initial record. Earlier mileage, reviews, tips, failures and perfect rides were not tracked. They start at zero. The old script cannot read the new C2 record: restore the backup before rolling back. VISE stages the record; save the game normally after a shift. If the HUD says Not saved, end the shift with T to retry the stats write. Never repeat a cash payment manually.
 
-Use the [service shortcut](#controls) to start and end a shift. The 14-second report compares shift totals with lifetime stats. Repeat the shortcut during the report to start another shift immediately. The top tier indicator (1–5) is job difficulty, not your career level (1–50). The gold bar below comfort tracks level progress. Your profile follows the active save, not a particular vehicle.
+Press **T** to start and **T** again to end the shift. The 14-second report compares shift totals with lifetime stats. Use T to start another shift immediately. The top tier indicator (1–5) is job difficulty, not your career level (1–50). The gold bar below comfort tracks level progress. Your profile follows the active save, not a particular vehicle.
 
 ### Passenger goals
 
