@@ -24,14 +24,16 @@ The five tiers add longer routes, tighter timing and multi-stop fares. Drop-offs
 
 ## Controls
 
-| Action | Keyboard | Gamepad |
-| --- | --- | --- |
-| Start or stop service, dismiss report | T | LB + D-pad right |
-| Enlarge HUD | Ctrl + ↑ | LB + D-pad up |
-| Shrink HUD | Ctrl + ↓ | LB + D-pad down |
-| Reset HUD to 100% | Ctrl + 0 | LB + D-pad left |
+| Action | Keyboard | Xbox | PlayStation (DualShock 4 / DualSense) |
+| --- | --- | --- | --- |
+| Start or stop service, dismiss report | T | LB + D-pad right | L1 + D-pad right |
+| Enlarge HUD | Ctrl + ↑ | LB + D-pad up | L1 + D-pad up |
+| Shrink HUD | Ctrl + ↓ | LB + D-pad down | L1 + D-pad down |
+| Reset HUD to 100% | Ctrl + 0 | LB + D-pad left | L1 + D-pad left |
 
 Hold LB (L1 on PlayStation, L on Nintendo), then tap the direction. Both input methods stay active. When VISE detects a controller, prompts switch to gamepad. They then follow the last taxi shortcut used and return to keyboard on disconnect. Keyboard shortcuts take priority if both fire in the same frame. The script does not suppress the game's own controls.
+
+On PlayStation controllers, hold **L1** and tap the directional pad, not the left stick. The HUD shows `[L1+->]` for service. If a remapper presents the controller as Xbox, the HUD shows LB instead. The same physical shoulder button works with the default mapping.
 
 ## Living Passengers
 

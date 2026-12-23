@@ -114,35 +114,37 @@ local function load_mod()
 -- MOD HERE
  do
   local original=vise.input
-  local connected,held,button,k=false,false,nil,nil
-  vise.input={
-   just_pressed=function(code) return code==k end,
-   is_down=function(code) return code==0x11 and k~=nil end,
-   pad_connected=function() return connected end,
-   pad_type=function() return "dualsense" end,
-   pad_is_down=function(code) return held and code=="LB" end,
-   pad_just_pressed=function(code) return code==button end,
-  }
-  assert(controls.read()==nil and controls.label=="T")
-  connected=true
-  button="DPAD_RIGHT"
-  assert(controls.read()==nil and controls.label=="L1+→")
-  held=true
-  for _,case in ipairs({{"RIGHT","T","service"},{"UP",0x26,"grow"},{"DOWN",0x28,"shrink"},{"LEFT",0x30,"reset"}}) do
-   button="DPAD_"..case[1]
-   assert(controls.read()==case[3] and controls.label=="L1+→")
-   button=nil
-   assert(controls.read()==nil)
-   k=case[2]
-   assert(controls.read()==case[3] and controls.label=="T")
+  for _,pad in ipairs({{"dualsense","L1"},{"dualshock","L1"},{"xbox","LB"},{"generic","LB"}}) do
+   local connected,held,button,k=false,false,nil,nil
+   vise.input={
+    just_pressed=function(code) return code==k end,
+    is_down=function(code) return code==0x11 and k~=nil end,
+    pad_connected=function() return connected end,
+    pad_type=function() return pad[1] end,
+    pad_is_down=function(code) return held and code==pad[2] end,
+    pad_just_pressed=function(code) return code==button end,
+   }
+   assert(controls.read()==nil and controls.label=="T")
+   connected=true
+   button="DPAD_RIGHT"
+   assert(controls.read()==nil and controls.label==pad[2].."+->")
+   held=true
+   for _,case in ipairs({{"RIGHT","T","service"},{"UP",0x26,"grow"},{"DOWN",0x28,"shrink"},{"LEFT",0x30,"reset"}}) do
+    button="DPAD_"..case[1]
+    assert(controls.read()==case[3] and controls.label==pad[2].."+->")
+    button=nil
+    assert(controls.read()==nil)
+    k=case[2]
+    assert(controls.read()==case[3] and controls.label=="T")
+    k=nil
+   end
+   button="DPAD_LEFT";k="T"
+   assert(controls.read()=="service")
    k=nil
+   assert(controls.read()=="reset")
+   connected=false
+   assert(controls.read()==nil and controls.label=="T")
   end
-  button="DPAD_LEFT";k="T"
-  assert(controls.read()=="service")
-  k=nil
-  assert(controls.read()=="reset")
-  connected=false
-  assert(controls.read()==nil and controls.label=="T")
   vise.input=original
  end
  do

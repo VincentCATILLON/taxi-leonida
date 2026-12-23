@@ -35,6 +35,8 @@ function controls.read()
   controls.connected=connected
   controls.usePad=connected
  end
+ local kind=connected and input.pad_type and input.pad_type()
+ local sony=kind=="dualsense" or kind=="dualshock"
  local action
  if input.just_pressed("T") then action="service"
  elseif input.is_down and input.is_down(0x11) then
@@ -43,7 +45,7 @@ function controls.read()
   elseif input.just_pressed(0x30) then action="reset" end
  end
  if action then controls.usePad=false
- elseif connected and input.pad_is_down("LB") then
+ elseif connected and input.pad_is_down(if sony then "L1" else "LB") then
   if input.pad_just_pressed("DPAD_RIGHT") then action="service"
   elseif input.pad_just_pressed("DPAD_UP") then action="grow"
   elseif input.pad_just_pressed("DPAD_DOWN") then action="shrink"
@@ -52,9 +54,9 @@ function controls.read()
  end
  controls.label="T"
  if controls.usePad then
-  local kind=input.pad_type and input.pad_type()
-  local lb=if kind=="dualsense" or kind=="dualshock" then "L1" elseif kind=="nintendo" then "L" else "LB"
-  controls.label=lb.."+→"
+  -- The bundled Noto Sans lacks U+2192. Keep the direction visible in all fonts.
+  local shoulder=if sony then "L1" elseif kind=="nintendo" then "L" else "LB"
+  controls.label=shoulder.."+->"
  end
  return action
 end
@@ -3252,4 +3254,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] v1.8.0 / Living Passengers / T or LB+D-pad Right: "..badge)
+vise.log("[taxi-leonida-service] v1.8.0 / Living Passengers / T or L1/LB+D-pad Right: "..badge)
