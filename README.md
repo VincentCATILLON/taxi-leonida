@@ -22,6 +22,17 @@ portwatch-verify-qfqzg5b4azvp
 
 The five tiers add longer routes, tighter timing and multi-stop fares. Drop-offs target nearby roadside stops, not building entrances.
 
+## Controls
+
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Start or stop service, dismiss report | T | LB + D-pad right |
+| Enlarge HUD | Ctrl + ↑ | LB + D-pad up |
+| Shrink HUD | Ctrl + ↓ | LB + D-pad down |
+| Reset HUD to 100% | Ctrl + 0 | LB + D-pad left |
+
+Hold LB (L1 on PlayStation, L on Nintendo), then tap the direction. Both input methods stay active. When VISE detects a controller, prompts switch to gamepad. They then follow the last taxi shortcut used and return to keyboard on disconnect. Keyboard shortcuts take priority if both fire in the same frame. The script does not suppress the game's own controls.
+
 ## Living Passengers
 
 - Meet talkative and quiet passengers. Returning voices recognize you during a shift and can add a $15 or $30 loyalty tip.
