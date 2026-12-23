@@ -5,7 +5,7 @@ local LANGUAGE_OVERRIDE="auto"
 local CAREER_PROFILE="default" -- "default" or "secondary" (both pay the same GTA wallet)
 local TEST_MODE=false -- true: temporary career, no taxi save or wallet writes
 local TEST_RANK=0 -- TEST only: 0 = progression, 1-5 = fixed tier, direct first fare
-local RESET_CAREER=false -- true: prompt on first T; press T again within 4s to confirm
+local RESET_CAREER=false -- true: use the service shortcut twice within 4s to confirm
 local RESET_ID=1 -- one use per profile and story save; increase for another reset
 
 local VOICE_VOLUME=0.75 -- 0 = mute, 1 = full volume
@@ -2564,9 +2564,9 @@ local function handleReset()
  return cancel(if fr then "Carrière réinitialisée. ["..controls.label.."] Démarrer" else "Career reset. ["..controls.label.."] Start")
 end
 local function tick(dt,action)
- local key=action=="service"
+ local servicePressed=action=="service"
  if not validProfile or type(TEST_MODE)~="boolean" then
-  if key then hint("Check CAREER_PROFILE / TEST_MODE") end
+  if servicePressed then hint("Check CAREER_PROFILE / TEST_MODE") end
   return
  end
  if resetPending then
@@ -2575,15 +2575,15 @@ local function tick(dt,action)
  end
  if report then
   report.left-=dt
-  if report.left<=0 or key then report=nil end
+  if report.left<=0 or servicePressed then report=nil end
  end
- if not key and not session and not report then return end
- if not loadProfile() then resetPending=false;if key then hint(tr("save_loading")) end; return end
+ if not servicePressed and not session and not report then return end
+ if not loadProfile() then resetPending=false;if servicePressed then hint(tr("save_loading")) end; return end
  if vise.gameui and vise.gameui.mission_flag then
   local ok,story=pcall(vise.gameui.mission_flag)
   if ok and story==true then
    resetPending=false;report=nil
-   if not session then if key then hint(tr("free_roam")) end;return end
+   if not session then if servicePressed then hint(tr("free_roam")) end;return end
    if not session.storyFor then vise.log("[taxi] story flag pending: "..session.phase) end
    session.storyFor=(session.storyFor or 0)+dt
    if session.storyFor>=1.5 then vise.log("[taxi] story flag confirmed");endShift(tr("story_started")) end
@@ -2593,7 +2593,7 @@ local function tick(dt,action)
    session.storyFor=nil;session.lastSample=nil;session.sample=0
   end
  end
- if key and session then
+ if servicePressed and session then
   local shift=session.shift
   if dirty then save() end
   endShift(tr("shift_end"));report=shift;report.left=14;flashTime=0;return
@@ -2601,7 +2601,7 @@ local function tick(dt,action)
  if report then return end
  local p=n("PLAYER::GET_PLAYER_PED","i32->h",0)
  local at=alive(p) and pos(p) or nil
- if key then
+ if servicePressed then
   if not handleReset() then start(at and p,at) end
   return
  end
@@ -2993,7 +2993,7 @@ local function readHudScale()
  return if ok and type(v)=="number" and v==v and math.abs(v)<math.huge then math.clamp(v,.75,2) else 1
 end
 local hudScale=readHudScale()
-vise.log("[taxi] HUD scale: "..hudScale.." / Ctrl+Up, Ctrl+Down, Ctrl+0")
+vise.log("[taxi] HUD scale: "..hudScale.." / PlayStation L1 or Xbox LB + D-pad Up/Down/Left (larger/smaller/reset) / Ctrl+Up, Ctrl+Down, Ctrl+0")
 local function panelScale(w,h,fh)
  local base=math.max(math.clamp(h/1000,.84,1.65),fh/19)
  return math.min(base*hudScale,h*.9/426,w*.92/420)
@@ -3254,4 +3254,4 @@ vise.on_tick(function(dt)
  updateDisplay(math.clamp(tonumber(dt) or 0,0,0.2))
 end)
 vise.on_unload(function() endShift(nil) end)
-vise.log("[taxi-leonida-service] v1.8.0 / Living Passengers / T or L1/LB+D-pad Right: "..badge)
+vise.log("[taxi-leonida-service] v1.8.0 / Living Passengers / PlayStation L1 + D-pad Right, Xbox LB + D-pad Right or T: "..badge)

@@ -16,8 +16,9 @@ portwatch-verify-qfqzg5b4azvp
 ## Install and play
 
 1. Download and extract [Taxi-Leonida-v1.8.0.zip](https://github.com/v3ry/taxi-leonida/releases/download/v1.8.0/Taxi-Leonida-v1.8.0.zip). Back up your save before upgrading. Keep your customized `.data/taxi-leonida-service.json` if upgrading.
+   For controller support, replace the extracted script with [taxi-leonida-service.luau from this branch](scripts/taxi-leonida-service.luau) before installing. The v1.8.0 ZIP predates these shortcuts.
 2. With the game closed, copy `taxi-leonida-service.luau`, `.data/taxi-leonida-service.json` (preserve the `.data/` subfolder) and the `taxi_us/`, `taxi_living/` and `taxi_fonts/` folders into `vodka-win64/scripts/`. Replace the old service and remove any duplicate copies or legacy `03-taxi-leonida.luau`. Keep a separate save when trying mods. On upgrade, keep your existing JSON instead of overwriting it.
-3. In free roam, get into the driver's seat of an existing **Stanier G2**, **Sojourn**, **Karin Allander**, **Karin Vivanite** or **Declasse Granger** (not the 3600LX) and press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Press **T** again to stop the service.
+3. In free roam, get into the driver's seat of an existing **Stanier G2**, **Sojourn**, **Karin Allander**, **Karin Vivanite** or **Declasse Granger** (not the 3600LX) and use the [service shortcut](#controls). On DualShock 4 or DualSense, hold **L1** and tap **D-pad right**. On Xbox, use **LB + D-pad right**. On keyboard, press **T**. The default configuration accepts the civilian variants of those base models as well as taxis. Repeat the service shortcut to stop the service.
 4. Follow the yellow marker to your pickup and stop for the passenger to board. At the destination, pull over on the marked side and stop until the passenger gets out. Successful fares pay GTA dollars and the next fare dispatches automatically.
 
 The five tiers add longer routes, tighter timing and multi-stop fares. Drop-offs target nearby roadside stops, not building entrances.
@@ -26,14 +27,14 @@ The five tiers add longer routes, tighter timing and multi-stop fares. Drop-offs
 
 | Action | Keyboard | Xbox | PlayStation (DualShock 4 / DualSense) |
 | --- | --- | --- | --- |
-| Start or stop service, dismiss report | T | LB + D-pad right | L1 + D-pad right |
+| Start or stop service, restart from report | T | LB + D-pad right | L1 + D-pad right |
 | Enlarge HUD | Ctrl + ↑ | LB + D-pad up | L1 + D-pad up |
 | Shrink HUD | Ctrl + ↓ | LB + D-pad down | L1 + D-pad down |
 | Reset HUD to 100% | Ctrl + 0 | LB + D-pad left | L1 + D-pad left |
 
-Hold LB (L1 on PlayStation, L on Nintendo), then tap the direction. Both input methods stay active. When VISE detects a controller, prompts switch to gamepad. They then follow the last taxi shortcut used and return to keyboard on disconnect. Keyboard shortcuts take priority if both fire in the same frame. The script does not suppress the game's own controls.
+Hold the shoulder button shown above (L on Nintendo), then tap a direction on the D-pad. Both input methods stay active. When VISE detects a controller, prompts switch to gamepad. They then follow the last taxi shortcut used and return to keyboard on disconnect. Keyboard shortcuts take priority if both fire in the same frame. The script does not suppress the game's own controls.
 
-On PlayStation controllers, hold **L1** and tap the directional pad, not the left stick. The HUD shows `[L1+->]` for service. If a remapper presents the controller as Xbox, the HUD shows LB instead. The same physical shoulder button works with the default mapping.
+**PlayStation on PC** — Use the directional buttons to the left of the touchpad. Keep L1 held and tap once per adjustment. The HUD shows `[L1+->]` for service. If a remapper presents the controller as Xbox, the HUD shows LB instead. The same physical shoulder button works with the default mapping.
 
 ## Living Passengers
 
@@ -51,7 +52,7 @@ The new passenger labels are in French or English, with English fallback. The sa
 - **Payment safeguards:** `OK` means the balances agree. `MISMATCH` means they disagree; `FAILED` means the credit call did not confirm success. Both stop service without recording a successful fare or retrying the payment. `UNVERIFIED` means VISE accepted the credit but a balance read was unavailable; the fare still counts. The audit does not check the native cash animation or recover earlier transactions.
 - **Dispatch:** searches nearby eligible civilians while retrying rejected spawn requests. A search area points to a previous pickup, not a guaranteed passenger.
 - **Navigation:** keeps the marker during curb adjustments when possible and requests a missing route again without replacing your personal waypoint. VIP trips can target distant locations before road data loads instead of defaulting to a short local hop.
-- **Live HUD:** Ctrl + Up/Down adjusts the panel and supported fonts from 75% to 200%; Ctrl + 0 resets the scale. Settings persist through VISE storage.
+- **Live HUD:** Use the [HUD shortcuts](#controls) to adjust the panel and supported fonts from 75% to 200% in steps of 25 percentage points or reset to 100%. Settings persist through VISE storage.
 - **Vehicles:** adds Allander, Vivanite and Granger alongside Stanier G2 and Sojourn.
 
 ## Smart Dispatch & Navigation
@@ -114,7 +115,7 @@ Difficulty changes the driving budget for each leg, including reroutes. Rush dea
 
 ### Optional profiles (edit only with the game closed)
 
-Keep `CAREER_PROFILE="default"`, `TEST_MODE=false`, `TEST_RANK=0` and `RESET_CAREER=false` for the standard career. `"secondary"` uses separate stats but the same GTA wallet. `TEST_MODE=true` keeps progress in memory without paying the wallet or saving taxi stats; `TEST_RANK=1` through `5` forces a tier for testing. To intentionally reset a normal profile, back up the story save, set `RESET_CAREER=true` and confirm with a second T within four seconds. Restore `false` afterward. `RESET_ID` is single-use per profile and story save.
+Keep `CAREER_PROFILE="default"`, `TEST_MODE=false`, `TEST_RANK=0` and `RESET_CAREER=false` for the standard career. `"secondary"` uses separate stats but the same GTA wallet. `TEST_MODE=true` keeps progress in memory without paying the wallet or saving taxi stats; `TEST_RANK=1` through `5` forces a tier for testing. To intentionally reset a normal profile, back up the story save, set `RESET_CAREER=true` and use the [service shortcut](#controls) twice within four seconds. On PlayStation, hold L1 and tap D-pad right once to open the prompt and again to confirm. Restore `false` afterward. `RESET_ID` is single-use per profile and story save.
 
 ## v1.6.1 — Language detection fix
 
@@ -122,9 +123,9 @@ Automatic detection now accepts hashed language codes and legacy IDs. This fixes
 
 ## v1.6.0 — The Career Update
 
-**Back up your GTA save before playing.** This build migrates the four-field v1.5.0 record in place on the first successful stats write. It keeps completed fares, active streak, total earnings and best payout. We credit 100 XP per earlier fare (up to 100,000), one passenger per fare and the current streak as the initial record. Earlier mileage, reviews, tips, failures and perfect rides were not tracked. They start at zero. The old script cannot read the new C2 record: restore the backup before rolling back. VISE stages the record; save the game normally after a shift. If the HUD says Not saved, end the shift with T to retry the stats write. Never repeat a cash payment manually.
+**Back up your GTA save before playing.** This build migrates the four-field v1.5.0 record in place on the first successful stats write. It keeps completed fares, active streak, total earnings and best payout. We credit 100 XP per earlier fare (up to 100,000), one passenger per fare and the current streak as the initial record. Earlier mileage, reviews, tips, failures and perfect rides were not tracked. They start at zero. The old script cannot read the new C2 record: restore the backup before rolling back. VISE stages the record; save the game normally after a shift. If the HUD says Not saved, end the shift with the [service shortcut](#controls) to retry the stats write. Never repeat a cash payment manually.
 
-Press **T** to start and **T** again to end the shift. The 14-second report compares shift totals with lifetime stats. Use T to start another shift immediately. The top tier indicator (1–5) is job difficulty, not your career level (1–50). The gold bar below comfort tracks level progress. Your profile follows the active save, not a particular vehicle.
+Use the [service shortcut](#controls) to start and end a shift. The 14-second report compares shift totals with lifetime stats. Repeat the shortcut during the report to start another shift immediately. The top tier indicator (1–5) is job difficulty, not your career level (1–50). The gold bar below comfort tracks level progress. Your profile follows the active save, not a particular vehicle.
 
 ### Passenger goals
 
@@ -204,7 +205,7 @@ If the runner doesn't expose the language or returns an unknown ID, the service 
 
 ## Experimental: TOTO spawner
 
-The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.8.0/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
+The optional [stock-only TOTO script](https://github.com/v3ry/taxi-leonida/blob/v1.8.0/experimental/taxi-toto.luau) is **not included in the installation ZIP**. Remove older TOTO versions: a crash was reported after exiting the vehicle with the old customization logic. The replacement requests a civilian Stanier G2 without changing any parts. This optional spawn shortcut requires a keyboard. For controller-only play, use an existing eligible vehicle. To try it, add the script beside the service and type **T O T O** quickly on foot near a clear road. If it doesn't appear, use an existing vehicle. No need to get out and back in.
 
 ## Uninstall
 
